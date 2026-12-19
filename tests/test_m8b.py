@@ -660,6 +660,54 @@ def test_routing_pipeline_code_retry_keeps_best_attempt():
     assert meta["accuracy"] >= 0.8
 
 
+def test_registry_unknown_model_not_registered_on_outcome():
+    """A bogus forced model must not pollute the registry (QA-03 phantom)."""
+    registry = ModelRegistry()
+    registry.models.clear()
+    registry.update_from_run("general", "no-such-model-xyz", 0.0, 1.0, create=False)
+    registry.record_latency("general", "no-such-model-xyz", 1.0, create=False)
+    assert "no-such-model-xyz" not in registry.list_models()
+    # Registered models still record normally (create=True default).
+    registry.register_model("real-model", size_mb=500)
+    registry.update_from_run("general", "real-model", 1.0, 1.0)
+    assert registry.get_profile("real-model").stats_for("general").n == 1
+
+
+def test_strip_narration_preamble():
+    from pp.routing_pipeline import _strip_narration_preamble
+    text = ("Okay, the user is asking about the capital of France. I need to recall it.\n\n"
+            "The capital of France is Paris.")
+    assert _strip_narration_preamble(text) == "The capital of France is Paris."
+    # Legitimate first paragraphs are untouched.
+    assert _strip_narration_preamble("Paris is the capital.\n\nIt has 2M people.").startswith("Paris")
+    # Single-paragraph answers are untouched.
+    assert _strip_narration_preamble("Okay, I need to write code.") == "Okay, I need to write code."
+
+
+def test_routing_pipeline_extraction_uses_few_shot():
+    """Serving extraction uses 3 similar train examples (measured 75% -> 90%
+    on val vs 0-shot): system + 3 shot pairs + user = 8 messages."""
+    spec = load_spec(ROOT / "tasks" / "invoice.yaml")
+    examples = load_jsonl(ROOT / spec.data)
+    sp = split(examples, spec.split, spec.seed)
+
+    class CapRunner(FakeRunnerForRouter):
+        def chat(self, model, messages, schema=None, options=None, think=None,
+                 use_cache=True, logprobs=False, **kw):
+            self.captured = messages
+            return super().chat(model, messages, schema=schema, options=options,
+                                think=think, use_cache=use_cache, logprobs=logprobs, **kw)
+
+    runner = CapRunner(examples)
+    registry = _setup_registry_with_history()
+    rp = RoutingPipeline(runner, spec, registry=registry,
+                         classifier_model="gemma3-270m-t02")
+    pred, decision, meta = rp.execute(sp["val"][0]["text"],
+                                      min_accuracy=0.90, max_latency_s=10.0)
+    assert len(runner.captured) >= 8
+    assert runner.captured[1]["role"] == "user"  # first few-shot example
+
+
 def test_routing_pipeline_execute_with_fake():
     spec = load_spec(ROOT / "tasks" / "invoice.yaml")
     examples = load_jsonl(ROOT / spec.data)

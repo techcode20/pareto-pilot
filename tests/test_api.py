@@ -153,6 +153,20 @@ def test_route_endpoint():
     assert "complexity_score" in data["decision"]
 
 
+def test_route_empty_prompt_rejected():
+    """Empty/whitespace prompts are 422, not a wasted 15s LLM call (QA-05)."""
+    client = TestClient(api_app)
+    api_module.app_state.runner = MagicMock()
+    api_module.app_state.runner.list_models.return_value = {"gemma3-1b-t02": 1000000000}
+    api_module.app_state.pipeline = test_pipeline
+    api_module.app_state.registry = test_pipeline.registry
+    api_module.app_state.router = test_pipeline.router
+
+    for payload in ({"prompt": ""}, {"prompt": "   "}):
+        response = client.post("/route", json=payload)
+        assert response.status_code == 422
+
+
 def test_route_endpoint_requires_api_key():
     """Route endpoint should reject requests without API key when configured."""
     import pp.settings as settings_module

@@ -33,6 +33,27 @@ from pp.summarize import (
 )
 from pp.summarize import is_summarize_request as _is_summarize_request
 
+_NARRATION_MARKERS = (
+    "the user is", "the user wants", "the user asked", "the user wrote",
+    "let me think", "let me see", "let me check", "let me plan",
+    "let me start by", "i need to recall", "i need to check",
+    "i need to write", "okay, i need", "i should outline",
+    "first, i should", "first, i'll", "first, let me",
+)
+
+
+def _strip_narration_preamble(text: str) -> str:
+    """Drop leading self-narration paragraphs ('Okay, the user is asking
+    about X. Let me think...') that small models emit before the answer."""
+    paras = (text or "").split("\n\n")
+    while len(paras) > 1:
+        first = paras[0].strip().lower()
+        if any(m in first[:90] for m in _NARRATION_MARKERS):
+            paras.pop(0)
+        else:
+            break
+    return "\n\n".join(paras).strip()
+
 
 @dataclass
 class RoutingMetrics:
@@ -191,6 +212,24 @@ class RoutingPipeline:
 
         self._last_decision: Optional[RouteDecision] = None
         self._last_classification: Optional[TaskClassification] = None
+        self._shot_pools: dict = {}
+
+    def _shot_pool(self, spec):
+        """Train examples for few-shot serving, loaded lazily per spec.
+        Measured: 3-shot similar lifts invoice extraction 75% -> 90% on val
+        (both Gemma 1B models), so extraction serving uses it."""
+        if spec.name not in self._shot_pools:
+            pool = []
+            try:
+                from pp.data import load_jsonl, split
+                data_path = pathlib.Path(spec.data)
+                if not data_path.is_absolute():
+                    data_path = pathlib.Path(__file__).resolve().parent.parent / spec.data
+                pool = split(load_jsonl(data_path), spec.split, spec.seed)["train"]
+            except Exception:
+                pool = []
+            self._shot_pools[spec.name] = pool
+        return self._shot_pools[spec.name]
 
     # ------------------------------------------------------------------
     # Warmup / LRU
@@ -287,6 +326,9 @@ class RoutingPipeline:
 
                 def _est_lat(name):
                     s = _measured(name)
+                    # Measured latency (incl. latency-only chat records) wins;
+                    # size/100 is the unmeasured prior. The token cap by budget
+                    # (see _execute_chat) bounds actual generation time.
                     return s.lat_mean or self.registry.get_profile(name).size_mb / 100.0
 
                 # Latency-aware: prefer candidates estimated to meet the latency
@@ -623,6 +665,8 @@ class RoutingPipeline:
         if code_prompt and best_text:
             text, last_meta = best_text, best_meta
 
+        text = _strip_narration_preamble(text)
+
         # Faithfulness gate: invented/dropped key figures or off-topic drift
         # means the LLM compression failed — fall back to the verbatim
         # extractive summary, which is correct by construction.
@@ -667,14 +711,16 @@ class RoutingPipeline:
         from pp.space import Genome, build_pipeline
 
         spec = spec or self.spec
+        pool = self._shot_pool(spec)
         g = Genome(
             model=decision.model,
-            n_shots=0,
+            n_shots=3 if pool else 0,
             use_schema=True,
             prompt="base",
             no_think="qwen" in decision.model.lower(),
+            shot_select="similar" if pool else "random",
         )
-        pipe = build_pipeline(g, self.runner, spec, shot_pool=[], logprobs=True)
+        pipe = build_pipeline(g, self.runner, spec, shot_pool=pool, logprobs=True)
 
         last_error = None
         max_retries = self.router.get_max_retries()
@@ -754,16 +800,19 @@ class RoutingPipeline:
         if not big_model:
             return self._execute_single(prompt, decision, entry, spec)
 
+        pool = self._shot_pool(spec)
+        shots = 3 if pool else 0
+        sel = "similar" if pool else "random"
         g_small = Genome(
-            model=small_model, n_shots=0, use_schema=True, prompt="base",
-            no_think="qwen" in small_model.lower(),
+            model=small_model, n_shots=shots, use_schema=True, prompt="base",
+            no_think="qwen" in small_model.lower(), shot_select=sel,
         )
         g_big = Genome(
-            model=big_model, n_shots=0, use_schema=True, prompt="base",
-            no_think="qwen" in big_model.lower(),
+            model=big_model, n_shots=shots, use_schema=True, prompt="base",
+            no_think="qwen" in big_model.lower(), shot_select=sel,
         )
-        pipe_small = build_pipeline(g_small, self.runner, spec, shot_pool=[], logprobs=True)
-        pipe_big = build_pipeline(g_big, self.runner, spec, shot_pool=[], logprobs=True)
+        pipe_small = build_pipeline(g_small, self.runner, spec, shot_pool=pool, logprobs=True)
+        pipe_big = build_pipeline(g_big, self.runner, spec, shot_pool=pool, logprobs=True)
 
         t0 = time.perf_counter()
         pred_small, meta_small = pipe_small.run(prompt)

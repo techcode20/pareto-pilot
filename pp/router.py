@@ -342,8 +342,10 @@ class CostAwareRouter:
 
         This is the single source of truth for state updates. Callers should NOT
         call registry.update_from_run() or circuit breaker methods directly.
+        Unknown models (e.g. a bogus forced model) are NOT registered.
         """
-        self.registry.update_from_run(task, model, accuracy, latency)
+        if self.registry.get_profile(model) is not None:
+            self.registry.update_from_run(task, model, accuracy, latency)
         self._bandit_update(task, model, success)
 
         now = time.time()
@@ -356,7 +358,8 @@ class CostAwareRouter:
                                success: bool, failed: bool = False):
         """Record latency + circuit state WITHOUT touching accuracy stats
         (open-ended chat has no accuracy ground truth)."""
-        self.registry.record_latency(task, model, latency)
+        if self.registry.get_profile(model) is not None:
+            self.registry.record_latency(task, model, latency)
         now = time.time()
         if failed:
             self.record_failure(task, model, now)

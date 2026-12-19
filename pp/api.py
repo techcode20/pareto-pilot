@@ -270,7 +270,7 @@ async def circuit_breaker_state(task: str | None = None):
 # Request/Response models
 # ---------------------------------------------------------------------------
 class RouteRequest(BaseModel):
-    prompt: str = Field(..., description="Input text to classify and route")
+    prompt: str = Field(..., min_length=1, description="Input text to classify and route")
     task: str | None = Field(None, description="Override task category (bypass classification)")
     min_accuracy: float | None = Field(None, ge=0.0, le=1.0, description="Minimum accuracy")
     max_latency_s: float | None = Field(None, gt=0, description="Max latency seconds")
@@ -305,6 +305,8 @@ class BatchRequest(BaseModel):
 @app.post("/route", tags=["routing"], response_model=RouteResponse)
 @limiter.limit(settings.RATE_LIMIT)
 async def route_prompt(request: Request, body: RouteRequest, _=Depends(verify_api_key)):
+    if not body.prompt or not body.prompt.strip():
+        raise HTTPException(status_code=422, detail="prompt must not be empty")
     pipeline = app_state.pipeline
     if pipeline is None:
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
@@ -354,6 +356,8 @@ async def route_prompt(request: Request, body: RouteRequest, _=Depends(verify_ap
 @app.post("/validate", tags=["routing"], response_model=RouteResponse)
 @limiter.limit(settings.RATE_LIMIT)
 async def validate_prompt(request: Request, body: ValidateRequest, _=Depends(verify_api_key)):
+    if not body.prompt or not body.prompt.strip():
+        raise HTTPException(status_code=422, detail="prompt must not be empty")
     pipeline = app_state.pipeline
     if pipeline is None:
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
@@ -411,6 +415,9 @@ async def route_batch(request: Request, body: BatchRequest, _=Depends(verify_api
 
     results = []
     for prompt in body.prompts:
+        if not prompt or not prompt.strip():
+            results.append({"prompt": prompt, "error": "prompt must not be empty"})
+            continue
         try:
             pred, decision, meta = pipeline.execute(
                 prompt,

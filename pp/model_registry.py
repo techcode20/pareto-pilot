@@ -205,14 +205,20 @@ class ModelRegistry:
             self.models[name] = ModelProfile(name=name, size_mb=size_mb, vram_mb=vram_mb)
 
     def update_from_run(self, task: str, model: str, accuracy: float, latency: float,
-                        input_tokens: int = 0, output_tokens: int = 0):
-        """Incrementally update stats after a new run. Thread-safe."""
+                        input_tokens: int = 0, output_tokens: int = 0, create: bool = True):
+        """Incrementally update stats after a new run. Thread-safe.
+        create=False: unknown models are ignored instead of being registered
+        (a bogus forced model must not pollute the registry/Models list)."""
         with self._lock:
-            self._update_stats(task, model, accuracy, latency, input_tokens, output_tokens)
+            self._update_stats(task, model, accuracy, latency, input_tokens, output_tokens, create=create)
 
     def _update_stats(self, task: str, model: str, accuracy: float, latency: float,
-                      input_tokens: int = 0, output_tokens: int = 0):
-        profile = self.models.setdefault(model, ModelProfile(name=model, size_mb=500.0))
+                      input_tokens: int = 0, output_tokens: int = 0, create: bool = True):
+        profile = self.models.get(model)
+        if profile is None:
+            if not create:
+                return
+            profile = self.models.setdefault(model, ModelProfile(name=model, size_mb=500.0))
         st = profile.task_stats.get(task, TaskStats())
         st.n += 1
         # Beta update: treat accuracy as expected value of Beta distribution
@@ -225,12 +231,17 @@ class ModelRegistry:
         st.cost_sum += cost
         profile.task_stats[task] = st
 
-    def record_latency(self, task: str, model: str, latency: float):
+    def record_latency(self, task: str, model: str, latency: float, create: bool = True):
         """Record latency ONLY, leaving accuracy stats untouched. Used for
         open-ended chat where no accuracy ground truth exists — recording a
-        fake 0.5 would pin the displayed accuracy at 50% forever."""
+        fake 0.5 would pin the displayed accuracy at 50% forever.
+        create=False: unknown models are ignored (no phantom registrations)."""
         with self._lock:
-            profile = self.models.setdefault(model, ModelProfile(name=model, size_mb=500.0))
+            profile = self.models.get(model)
+            if profile is None:
+                if not create:
+                    return
+                profile = self.models.setdefault(model, ModelProfile(name=model, size_mb=500.0))
             st = profile.task_stats.get(task, TaskStats())
             st.latency_sum += latency
             st.latency_sq += latency * latency

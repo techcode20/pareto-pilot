@@ -11,6 +11,7 @@ class Genome:
     use_schema: bool
     prompt: str
     no_think: bool = False          # Qwen3 only: append "/no_think" to the input
+    shot_select: str = "random"     # "random" | "similar" (TF-IDF nearest train examples)
 
     def key(self):
         return f"{self.model}|{self.n_shots}|{int(self.use_schema)}|{self.prompt}|{int(self.no_think)}"
@@ -50,4 +51,5 @@ class Space:
 def build_pipeline(g, runner, spec, shot_pool, seed=0, logprobs=False):
     return SinglePipeline(runner, g.model, spec, shot_pool=shot_pool, n_shots=g.n_shots,
                           system_template=PROMPTS[g.prompt], use_schema=g.use_schema, seed=seed,
-                          user_suffix="\n/no_think" if g.no_think else "", logprobs=logprobs)
+                          user_suffix="\n/no_think" if g.no_think else "", logprobs=logprobs,
+                          shot_select=getattr(g, "shot_select", "random"))
