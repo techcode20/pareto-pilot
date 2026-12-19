@@ -1,6 +1,6 @@
 # ParetoPilot launcher: builds the frontend (if needed), starts the API
 # server on http://127.0.0.1:8000 and opens it in your browser.
-# IMPORTANT: open the app via this URL — double-clicking the .html files
+# IMPORTANT: open the app via this URL - double-clicking the .html files
 # will show a blank page (browsers block the JS bundle from file://).
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
@@ -9,9 +9,9 @@ $venvPy = Join-Path $root ".venv\Scripts\python.exe"
 $url = "http://127.0.0.1:8000/"
 
 if (-not (Test-Path $venvPy)) {
-    Write-Host ".venv not found — running .\setup.ps1 first (one-time setup)..."
+    Write-Host ".venv not found - running .\setup.ps1 first (one-time setup)..."
     & (Join-Path $root "setup.ps1")
-    if (-not (Test-Path $venvPy)) { throw "Setup did not create .venv — see setup output above" }
+    if (-not (Test-Path $venvPy)) { throw "Setup did not create .venv - see setup output above" }
 }
 $python = $venvPy
 

@@ -37,6 +37,6 @@ try {
 Write-Host ""
 Write-Host "Setup complete. Next steps:"
 Write-Host "  1. Make sure Ollama is running and has a model:  ollama list"
-Write-Host "     (none yet?  ollama pull llama3.2:3b  — any model works)"
+Write-Host "     (none yet?  ollama pull llama3.2:3b  - any model works)"
 Write-Host "  2. Start ParetoPilot:                          .\run.ps1"
 Write-Host "  3. Optional: measure your models:             .venv\Scripts\python.exe benchmark.py --limit 8 --shots 0 --schema on"
