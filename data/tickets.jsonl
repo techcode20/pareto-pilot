@@ -1,0 +1,100 @@
+{"id": 0, "text": "Quick question: One user on our team cannot see the reports tab.\nCustomer: Aiko | Plan: Enterprise", "label": {"urgency": "medium"}}
+{"id": 1, "text": "ASAP please. We are losing data: records written to Orbit disappear a minute later. Any update would help.\nCustomer: Sofia | Plan: Free", "label": {"urgency": "critical"}}
+{"id": 2, "text": "Quick question: There is a typo on your pricing page. Any update would help.\nCustomer: Chen | Plan: Free", "label": {"urgency": "low"}}
+{"id": 3, "text": "Need this fixed now! One user on our team cannot see the reports tab. Thanks!\nCustomer: Maya | Plan: Business", "label": {"urgency": "medium"}}
+{"id": 4, "text": "Export to CSV sometimes misses a column.\nCustomer: Chen | Plan: Pro", "label": {"urgency": "medium"}}
+{"id": 5, "text": "Is it possible to rename a workspace? Just curious. Any update would help.\nCustomer: Liam | Plan: Business", "label": {"urgency": "low"}}
+{"id": 6, "text": "Hi team, Password reset emails never arrive, so my team is locked out. Any update would help.\nCustomer: Noah | Plan: Pro", "label": {"urgency": "high"}}
+{"id": 7, "text": "Hi team, Where can I find the API documentation for Nimbus? Thanks!\nCustomer: Olu | Plan: Pro", "label": {"urgency": "low"}}
+{"id": 8, "text": "URGENT!!! Checkout fails for some of our customers when they use Nimbus. Please advise.\nCustomer: Noah | Plan: Free", "label": {"urgency": "high"}}
+{"id": 9, "text": "Invoices from Orbit are showing wrong totals for several accounts.\nCustomer: Maya | Plan: Business", "label": {"urgency": "high"}}
+{"id": 10, "text": "ASAP please. One user on our team cannot see the reports tab. Please advise.\nCustomer: Noah | Plan: Business", "label": {"urgency": "medium"}}
+{"id": 11, "text": "Password reset emails never arrive, so my team is locked out.\nCustomer: Olu | Plan: Enterprise", "label": {"urgency": "high"}}
+{"id": 12, "text": "Harbor is completely unreachable and our whole company is blocked. Thanks!\nCustomer: Olu | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 13, "text": "ASAP please. How do I switch Orbit to dark mode? Please advise.\nCustomer: Noah | Plan: Pro", "label": {"urgency": "low"}}
+{"id": 14, "text": "Hi team, Production is down for all of our customers. Thanks!\nCustomer: Liam | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 15, "text": "Hi team, The Atlas dashboard takes about 20 seconds to load. Please advise.\nCustomer: Liam | Plan: Pro", "label": {"urgency": "medium"}}
+{"id": 16, "text": "Is it possible to rename a workspace? Just curious. Please advise.\nCustomer: Liam | Plan: Business", "label": {"urgency": "low"}}
+{"id": 17, "text": "I cannot log in to my account and I have a client deadline today. Please advise.\nCustomer: Chen | Plan: Business", "label": {"urgency": "high"}}
+{"id": 18, "text": "Export to CSV sometimes misses a column.\nCustomer: Noah | Plan: Business", "label": {"urgency": "medium"}}
+{"id": 19, "text": "Hello, The Nimbus dashboard takes about 20 seconds to load. Thanks!\nCustomer: Chen | Plan: Enterprise", "label": {"urgency": "medium"}}
+{"id": 20, "text": "I cannot log in to my account and I have a client deadline today. Please advise.\nCustomer: Maya | Plan: Enterprise", "label": {"urgency": "high"}}
+{"id": 21, "text": "Invoices from Harbor are showing wrong totals for several accounts. Any update would help.\nCustomer: Chen | Plan: Free", "label": {"urgency": "high"}}
+{"id": 22, "text": "ASAP please. How do I switch Orbit to dark mode? Please advise.\nCustomer: Liam | Plan: Enterprise", "label": {"urgency": "low"}}
+{"id": 23, "text": "Need this fixed now! Pulse is completely unreachable and our whole company is blocked. Please advise.\nCustomer: Chen | Plan: Free", "label": {"urgency": "critical"}}
+{"id": 24, "text": "Unknown logins on several admin accounts, possible security breach. Please advise.\nCustomer: Maya | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 25, "text": "Need this fixed now! The Pulse dashboard takes about 20 seconds to load. Thanks!\nCustomer: Maya | Plan: Business", "label": {"urgency": "medium"}}
+{"id": 26, "text": "URGENT!!! Export to CSV sometimes misses a column. Any update would help.\nCustomer: Ravi | Plan: Business", "label": {"urgency": "medium"}}
+{"id": 27, "text": "URGENT!!! Where can I find the API documentation for Pulse? Thanks!\nCustomer: Aiko | Plan: Business", "label": {"urgency": "low"}}
+{"id": 28, "text": "URGENT!!! One user on our team cannot see the reports tab.\nCustomer: Aiko | Plan: Pro", "label": {"urgency": "medium"}}
+{"id": 29, "text": "URGENT!!! The mobile app shows an old profile picture after I change it.\nCustomer: Ravi | Plan: Enterprise", "label": {"urgency": "medium"}}
+{"id": 30, "text": "Could you add a keyboard shortcut for search? Thanks!\nCustomer: Ravi | Plan: Free", "label": {"urgency": "low"}}
+{"id": 31, "text": "ASAP please. Invoices from Pulse are showing wrong totals for several accounts.\nCustomer: Aiko | Plan: Enterprise", "label": {"urgency": "high"}}
+{"id": 32, "text": "Hello, Password reset emails never arrive, so my team is locked out. Any update would help.\nCustomer: Noah | Plan: Business", "label": {"urgency": "high"}}
+{"id": 33, "text": "ASAP please. I cannot log in to my account and I have a client deadline today. Any update would help.\nCustomer: Maya | Plan: Business", "label": {"urgency": "high"}}
+{"id": 34, "text": "ASAP please. The mobile app shows an old profile picture after I change it. Any update would help.\nCustomer: Maya | Plan: Pro", "label": {"urgency": "medium"}}
+{"id": 35, "text": "URGENT!!! Payments are failing for every customer since this morning.\nCustomer: Sofia | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 36, "text": "There is a typo on your pricing page. Please advise.\nCustomer: Chen | Plan: Business", "label": {"urgency": "low"}}
+{"id": 37, "text": "URGENT!!! The Nimbus dashboard takes about 20 seconds to load. Please advise.\nCustomer: Sofia | Plan: Pro", "label": {"urgency": "medium"}}
+{"id": 38, "text": "Production is down for all of our customers.\nCustomer: Olu | Plan: Business", "label": {"urgency": "critical"}}
+{"id": 39, "text": "Hi team, Could you add a keyboard shortcut for search? Please advise.\nCustomer: Olu | Plan: Free", "label": {"urgency": "low"}}
+{"id": 40, "text": "Hi team, Payments are failing for every customer since this morning. Please advise.\nCustomer: Noah | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 41, "text": "Hello, The Pulse dashboard takes about 20 seconds to load. Please advise.\nCustomer: Liam | Plan: Pro", "label": {"urgency": "medium"}}
+{"id": 42, "text": "URGENT!!! Production is down for all of our customers.\nCustomer: Aiko | Plan: Free", "label": {"urgency": "critical"}}
+{"id": 43, "text": "Hello, Export to CSV sometimes misses a column. Thanks!\nCustomer: Maya | Plan: Business", "label": {"urgency": "medium"}}
+{"id": 44, "text": "The mobile app shows an old profile picture after I change it. Please advise.\nCustomer: Liam | Plan: Enterprise", "label": {"urgency": "medium"}}
+{"id": 45, "text": "The Pulse sync stopped working for our whole team.\nCustomer: Chen | Plan: Enterprise", "label": {"urgency": "high"}}
+{"id": 46, "text": "Hello, Production is down for all of our customers.\nCustomer: Noah | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 47, "text": "Need this fixed now! The mobile app shows an old profile picture after I change it. Please advise.\nCustomer: Chen | Plan: Pro", "label": {"urgency": "medium"}}
+{"id": 48, "text": "ASAP please. Where can I find the API documentation for Harbor? Any update would help.\nCustomer: Ravi | Plan: Business", "label": {"urgency": "low"}}
+{"id": 49, "text": "URGENT!!! Unknown logins on several admin accounts, possible security breach. Thanks!\nCustomer: Ravi | Plan: Business", "label": {"urgency": "critical"}}
+{"id": 50, "text": "URGENT!!! Password reset emails never arrive, so my team is locked out. Please advise.\nCustomer: Chen | Plan: Free", "label": {"urgency": "high"}}
+{"id": 51, "text": "Password reset emails never arrive, so my team is locked out. Any update would help.\nCustomer: Maya | Plan: Enterprise", "label": {"urgency": "high"}}
+{"id": 52, "text": "Is it possible to rename a workspace? Just curious. Please advise.\nCustomer: Chen | Plan: Pro", "label": {"urgency": "low"}}
+{"id": 53, "text": "Need this fixed now! The Harbor dashboard takes about 20 seconds to load. Please advise.\nCustomer: Aiko | Plan: Business", "label": {"urgency": "medium"}}
+{"id": 54, "text": "Need this fixed now! Checkout fails for some of our customers when they use Pulse.\nCustomer: Liam | Plan: Enterprise", "label": {"urgency": "high"}}
+{"id": 55, "text": "Hello, Email notifications from Harbor arrive an hour late.\nCustomer: Olu | Plan: Enterprise", "label": {"urgency": "medium"}}
+{"id": 56, "text": "ASAP please. Is it possible to rename a workspace? Just curious.\nCustomer: Maya | Plan: Free", "label": {"urgency": "low"}}
+{"id": 57, "text": "URGENT!!! Checkout fails for some of our customers when they use Nimbus.\nCustomer: Sofia | Plan: Business", "label": {"urgency": "high"}}
+{"id": 58, "text": "Need this fixed now! Export to CSV sometimes misses a column.\nCustomer: Noah | Plan: Free", "label": {"urgency": "medium"}}
+{"id": 59, "text": "ASAP please. Harbor is completely unreachable and our whole company is blocked.\nCustomer: Aiko | Plan: Free", "label": {"urgency": "critical"}}
+{"id": 60, "text": "Hi team, Where can I find the API documentation for Pulse? Any update would help.\nCustomer: Olu | Plan: Pro", "label": {"urgency": "low"}}
+{"id": 61, "text": "Hi team, Is it possible to rename a workspace? Just curious.\nCustomer: Liam | Plan: Pro", "label": {"urgency": "low"}}
+{"id": 62, "text": "Hello, Unknown logins on several admin accounts, possible security breach.\nCustomer: Olu | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 63, "text": "URGENT!!! I cannot log in to my account and I have a client deadline today.\nCustomer: Chen | Plan: Business", "label": {"urgency": "high"}}
+{"id": 64, "text": "Quick question: Invoices from Orbit are showing wrong totals for several accounts. Please advise.\nCustomer: Ravi | Plan: Pro", "label": {"urgency": "high"}}
+{"id": 65, "text": "Payments are failing for every customer since this morning.\nCustomer: Liam | Plan: Business", "label": {"urgency": "critical"}}
+{"id": 66, "text": "Hello, I cannot log in to my account and I have a client deadline today. Any update would help.\nCustomer: Olu | Plan: Free", "label": {"urgency": "high"}}
+{"id": 67, "text": "Invoices from Orbit are showing wrong totals for several accounts.\nCustomer: Noah | Plan: Pro", "label": {"urgency": "high"}}
+{"id": 68, "text": "There is a typo on your pricing page.\nCustomer: Ravi | Plan: Pro", "label": {"urgency": "low"}}
+{"id": 69, "text": "Export to CSV sometimes misses a column.\nCustomer: Noah | Plan: Free", "label": {"urgency": "medium"}}
+{"id": 70, "text": "Quick question: I cannot log in to my account and I have a client deadline today. Please advise.\nCustomer: Aiko | Plan: Business", "label": {"urgency": "high"}}
+{"id": 71, "text": "Hello, Payments are failing for every customer since this morning.\nCustomer: Maya | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 72, "text": "Need this fixed now! There is a typo on your pricing page. Thanks!\nCustomer: Liam | Plan: Enterprise", "label": {"urgency": "low"}}
+{"id": 73, "text": "Hi team, We are losing data: records written to Harbor disappear a minute later.\nCustomer: Maya | Plan: Business", "label": {"urgency": "critical"}}
+{"id": 74, "text": "URGENT!!! How do I switch Pulse to dark mode? Any update would help.\nCustomer: Liam | Plan: Business", "label": {"urgency": "low"}}
+{"id": 75, "text": "Hi team, The Orbit sync stopped working for our whole team. Please advise.\nCustomer: Ravi | Plan: Business", "label": {"urgency": "high"}}
+{"id": 76, "text": "Quick question: Atlas is completely unreachable and our whole company is blocked.\nCustomer: Aiko | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 77, "text": "Hello, Checkout fails for some of our customers when they use Orbit. Thanks!\nCustomer: Noah | Plan: Free", "label": {"urgency": "high"}}
+{"id": 78, "text": "The Atlas dashboard takes about 20 seconds to load.\nCustomer: Sofia | Plan: Business", "label": {"urgency": "medium"}}
+{"id": 79, "text": "Quick question: Unknown logins on several admin accounts, possible security breach. Any update would help.\nCustomer: Ravi | Plan: Free", "label": {"urgency": "critical"}}
+{"id": 80, "text": "Need this fixed now! Invoices from Harbor are showing wrong totals for several accounts.\nCustomer: Chen | Plan: Enterprise", "label": {"urgency": "high"}}
+{"id": 81, "text": "Orbit is completely unreachable and our whole company is blocked. Any update would help.\nCustomer: Chen | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 82, "text": "Quick question: Could you add a keyboard shortcut for search? Any update would help.\nCustomer: Maya | Plan: Pro", "label": {"urgency": "low"}}
+{"id": 83, "text": "Email notifications from Orbit arrive an hour late. Thanks!\nCustomer: Sofia | Plan: Business", "label": {"urgency": "medium"}}
+{"id": 84, "text": "Quick question: Export to CSV sometimes misses a column. Any update would help.\nCustomer: Chen | Plan: Enterprise", "label": {"urgency": "medium"}}
+{"id": 85, "text": "Production is down for all of our customers. Please advise.\nCustomer: Ravi | Plan: Enterprise", "label": {"urgency": "critical"}}
+{"id": 86, "text": "Need this fixed now! Payments are failing for every customer since this morning. Any update would help.\nCustomer: Maya | Plan: Enterprise", "label": {"urgency": "critical"}}
+{"id": 87, "text": "ASAP please. Payments are failing for every customer since this morning. Any update would help.\nCustomer: Aiko | Plan: Business", "label": {"urgency": "critical"}}
+{"id": 88, "text": "ASAP please. Export to CSV sometimes misses a column. Please advise.\nCustomer: Sofia | Plan: Business", "label": {"urgency": "medium"}}
+{"id": 89, "text": "Unknown logins on several admin accounts, possible security breach.\nCustomer: Maya | Plan: Pro", "label": {"urgency": "critical"}}
+{"id": 90, "text": "Payments are failing for every customer since this morning. Thanks!\nCustomer: Aiko | Plan: Free", "label": {"urgency": "critical"}}
+{"id": 91, "text": "Is it possible to rename a workspace? Just curious.\nCustomer: Aiko | Plan: Enterprise", "label": {"urgency": "low"}}
+{"id": 92, "text": "Could you add a keyboard shortcut for search? Any update would help.\nCustomer: Chen | Plan: Enterprise", "label": {"urgency": "low"}}
+{"id": 93, "text": "We are losing data: records written to Nimbus disappear a minute later.\nCustomer: Aiko | Plan: Enterprise", "label": {"urgency": "critical"}}
+{"id": 94, "text": "How do I switch Nimbus to dark mode? Thanks!\nCustomer: Ravi | Plan: Free", "label": {"urgency": "low"}}
+{"id": 95, "text": "Hi team, The Pulse sync stopped working for our whole team. Please advise.\nCustomer: Noah | Plan: Business", "label": {"urgency": "high"}}
+{"id": 96, "text": "Hello, Is it possible to rename a workspace? Just curious. Any update would help.\nCustomer: Ravi | Plan: Business", "label": {"urgency": "low"}}
+{"id": 97, "text": "Need this fixed now! There is a typo on your pricing page.\nCustomer: Sofia | Plan: Business", "label": {"urgency": "low"}}
+{"id": 98, "text": "URGENT!!! Could you add a keyboard shortcut for search? Thanks!\nCustomer: Olu | Plan: Pro", "label": {"urgency": "low"}}
+{"id": 99, "text": "URGENT!!! Checkout fails for some of our customers when they use Harbor.\nCustomer: Maya | Plan: Free", "label": {"urgency": "high"}}

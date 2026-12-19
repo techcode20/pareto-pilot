@@ -1,0 +1,17 @@
+# Prometheus configuration for ParetoPilot metrics
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'pareto-api'
+    static_configs:
+      - targets: ['pareto:8000']
+    metrics_path: '/pipeline/prometheus'
+    scrape_interval: 15s
+
+  - job_name: 'pareto-metrics'
+    static_configs:
+      - targets: ['pareto:8000']
+    metrics_path: '/metrics'
+    scrape_interval: 15s

@@ -1,0 +1,23 @@
+requests>=2.31.0,<3
+pyyaml>=6.0.1,<7
+pytest>=8.0.0,<9
+psutil>=5.9.0,<6
+streamlit>=1.30.0,<2
+plotly>=5.18.0,<6
+pandas>=2.2.0,<3
+
+# Production API server
+fastapi>=0.104.0,<1
+uvicorn>=0.24.0,<1
+python-multipart>=0.0.6,<1
+pydantic>=2.5.0,<3
+
+# Production observability
+prometheus-client>=0.20.0,<1
+
+# Rate limiting
+slowapi>=0.1.9,<1
+
+# Required by starlette TestClient (tests/test_api.py) — without it a fresh
+# install cannot even collect the API tests
+httpx2>=0.27

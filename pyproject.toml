@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pareto-pilot"
+version = "0.1.0"
+description = "Local-first LLM pipeline optimizer for structured data extraction"
+requires-python = ">=3.12"
+dependencies = [
+    "requests>=2.31.0,<3",
+    "pyyaml>=6.0.1,<7",
+    "pytest>=8.0.0,<9",
+    "psutil>=5.9.0,<6",
+    "streamlit>=1.30.0,<2",
+    "plotly>=5.18.0,<6",
+    "pandas>=2.2.0,<3",
+    "fastapi>=0.104.0,<1",
+    "uvicorn>=0.24.0,<1",
+    "python-multipart>=0.0.6,<1",
+    "pydantic>=2.5.0,<3",
+    "prometheus-client>=0.20.0,<1",
+    "slowapi>=0.1.9,<1",
+]
+
+[project.scripts]
+pareto-baseline = "run_baseline:main"
+pareto-benchmark = "benchmark:main"
+pareto-search = "search:main"
+pareto-report = "report:main"
+pareto-dashboard = "dashboard:main"
+pareto-route = "route:main"
+pareto-serve = "pp.server:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "ollama: tests requiring a running Ollama server",
+    "api: tests requiring the FastAPI test client",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::PendingDeprecationWarning",
+]
+
+[tool.setuptools]
+packages = ["pp"]

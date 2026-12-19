@@ -1,0 +1,129 @@
+task:
+  name: invoice_extraction
+  description: Extract the vendor name, invoice number, invoice date (ISO format YYYY-MM-DD)
+    and total amount (number only, 2 decimals, no currency symbol) from invoice text.
+  input_field: text
+  output_fields:
+  - vendor
+  - invoice_number
+  - date
+  - total
+  validators:
+    vendor: .+
+    invoice_number: ^\S+$
+    date: ^\d{4}-\d{2}-\d{2}$
+    total: ^\d+\.\d{2}$
+ollama_host: http://localhost:11434
+timeout_s: 90
+pipelines:
+- model: qwen3-0.6b-q4-t02
+  system_prompt: 'Extract: vendor, invoice_number, date, total.
+
+    Extract the vendor name, invoice number, invoice date (ISO format YYYY-MM-DD)
+    and total amount (number only, 2 decimals, no currency symbol) from invoice text.
+
+    JSON only.'
+  shots:
+  - input: 'INVOICE BL-91797 issued by Juniper Stationery on 11 Oct 2025. Amount payable:
+      11,316.86. Thank you for your business.'
+    output: &id001
+      vendor: Juniper Stationery
+      invoice_number: BL-91797
+      date: '2025-10-11'
+      total: '11316.86'
+  use_schema: false
+  schema:
+    type: object
+    properties:
+      vendor:
+        type: string
+      invoice_number:
+        type: string
+      date:
+        type: string
+      total:
+        type: string
+    required:
+    - vendor
+    - invoice_number
+    - date
+    - total
+  user_suffix: '
+
+    /no_think'
+  logprobs: true
+- model: gemma-strict-t02
+  system_prompt: 'You are a precise information-extraction engine.
+
+    Task: Extract the vendor name, invoice number, invoice date (ISO format YYYY-MM-DD)
+    and total amount (number only, 2 decimals, no currency symbol) from invoice text.
+
+    Rules: copy values exactly as written in the input; normalize only what the task
+    asks (dates, amounts); never invent values. Output ONLY a JSON object with exactly
+    these keys: vendor, invoice_number, date, total. All values are strings.'
+  shots:
+  - input: 'INVOICE BL-91797 issued by Juniper Stationery on 11 Oct 2025. Amount payable:
+      11,316.86. Thank you for your business.'
+    output: *id001
+  - input: 'INVOICE #30201 issued by Cedar & Pine Furniture on 30/06/2026. Amount
+      payable: 13,546.05. Thank you for your business.'
+    output:
+      vendor: Cedar & Pine Furniture
+      invoice_number: '#30201'
+      date: '2026-06-30'
+      total: '13546.05'
+  - input: 'INVOICE #7603 issued by Cedar & Pine Furniture on 05/07/2025. Amount payable:
+      EUR 5,056.18. Thank you for your business.'
+    output:
+      vendor: Cedar & Pine Furniture
+      invoice_number: '#7603'
+      date: '2025-07-05'
+      total: '5056.18'
+  - input: 'INVOICE INV-48659 issued by Indigo Software Inc on 21 Sep 2026. Amount
+      payable: Rs. 652.14. Thank you for your business.'
+    output:
+      vendor: Indigo Software Inc
+      invoice_number: INV-48659
+      date: '2026-09-21'
+      total: '652.14'
+  use_schema: false
+  schema:
+    type: object
+    properties:
+      vendor:
+        type: string
+      invoice_number:
+        type: string
+      date:
+        type: string
+      total:
+        type: string
+    required:
+    - vendor
+    - invoice_number
+    - date
+    - total
+  user_suffix: ''
+  logprobs: false
+cascade:
+  min_logprob: -0.2
+selected:
+  small: qwen3-0.6b-q4-t02|1|0|terse|1
+  big: gemma-strict-t02|4|0|strict|0
+  threshold: -0.2
+test_metrics:
+  n: 30
+  accuracy: 0.7333333333333333
+  ci95:
+  - 0.5555169795568831
+  - 0.8581750444608938
+  latency_mean_s: 26.738102476667994
+  escalation: 0.23333333333333334
+baseline_test_metrics:
+  n: 30
+  accuracy: 0.6
+  ci95:
+  - 0.42320052498273836
+  - 0.7540960567391659
+  latency_mean_s: 6.129845170001159
+  escalation: null

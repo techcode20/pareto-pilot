@@ -1,0 +1,12 @@
+name: short_qa
+description: Answer the question using only the context. Reply with just the answer, copied from the context (a name, a city, a job or a year), with no extra words.
+data: data/qa.jsonl
+input_field: text
+output_fields: [answer]
+metric: all_fields_exact
+constraints:
+  min_accuracy: 0.90
+split: {train: 0.4, val: 0.3, test: 0.3}
+seed: 42
+validators:
+  answer: "^\\S+$"

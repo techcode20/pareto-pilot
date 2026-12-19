@@ -1,0 +1,97 @@
+# ParetoPilot production deployment with Ollama
+#
+# Usage:
+#   docker compose up -d
+#
+# Services:
+#   ollama    - Local LLM model server
+#   pareto    - ParetoPilot API server
+#   prometheus - Metrics collection (optional)
+
+version: "3.8"
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: pareto-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  pareto:
+    build: .
+    container_name: pareto-api
+    depends_on:
+      ollama:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+      - "9090:9090"
+    environment:
+      - PARETO_HOST=0.0.0.0
+      - PARETO_PORT=8000
+      - PARETO_OLLAMA_HOST=http://ollama:11434
+      - PARETO_OLLAMA_TIMEOUT=90
+      - PARETO_OLLAMA_NUM_CTX=4096
+      - PARETO_OLLAMA_MAX_NEW_TOKENS=256
+      - PARETO_API_KEY=${PARETO_API_KEY:-}
+      - PARETO_API_KEY_NAME=X-API-Key
+      - PARETO_RATE_LIMIT=100/minute
+      - PARETO_DEFAULT_MIN_ACCURACY=0.90
+      - PARETO_DEFAULT_MAX_LATENCY_S=30.0
+      - PARETO_DEFAULT_MAX_COST=inf
+      - PARETO_ENABLE_SPECULATIVE=false
+      - PARETO_SPECULATIVE_CONFIDENCE_THRESHOLD=0.85
+      - PARETO_AUDIT_LOG_PATH=/app/results/audit.jsonl
+      - PARETO_ENABLE_METRICS=true
+      - PARETO_METRICS_PORT=9090
+      - PARETO_RESULTS_DB_PATH=/app/results/results.sqlite
+      - PARETO_CACHE_DB_PATH=/app/results/cache.sqlite
+      - PARETO_VRAM_TOTAL_MB=${PARETO_VRAM_TOTAL_MB:-}
+      - PARETO_MAX_WARM_MODELS=3
+      - PARETO_WARMUP_EVERY_N=10
+      - PARETO_CIRCUIT_BREAKER_THRESHOLD=3
+      - PARETO_CIRCUIT_BREAKER_COOLDOWN=60.0
+      - PARETO_BANDIT_ENABLED=true
+      - PARETO_BANDIT_EXPLORATION=0.15
+    volumes:
+      - ./results:/app/results
+      - ./tasks:/app/tasks
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: pareto-prometheus
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+    depends_on:
+      - pareto
+    restart: unless-stopped
+
+volumes:
+  ollama-data:

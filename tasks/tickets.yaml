@@ -1,0 +1,12 @@
+name: ticket_urgency
+description: Classify the urgency of a customer support ticket as exactly one of low, medium, high or critical. Critical means an outage, data loss or security incident affecting many customers. High means a core function is broken for a team or for customers. Medium means a degraded or partial problem. Low means a question or a minor request. Ignore words like urgent or ASAP unless the problem itself is severe.
+data: data/tickets.jsonl
+input_field: text
+output_fields: [urgency]
+metric: all_fields_exact
+constraints:
+  min_accuracy: 0.90
+split: {train: 0.4, val: 0.3, test: 0.3}
+seed: 42
+validators:
+  urgency: "^(low|medium|high|critical)$"

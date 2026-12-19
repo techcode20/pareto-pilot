@@ -1,0 +1,15 @@
+name: invoice_extraction
+description: Extract the vendor name, invoice number, invoice date (ISO format YYYY-MM-DD) and total amount (number only, 2 decimals, no currency symbol) from invoice text.
+data: data/invoice.jsonl
+input_field: text
+output_fields: [vendor, invoice_number, date, total]
+metric: all_fields_exact      # an example is correct only if every field matches
+constraints:
+  min_accuracy: 0.90
+split: {train: 0.4, val: 0.3, test: 0.3}
+seed: 42
+validators:                   # cheap format checks used as the cascade's confidence signal
+  vendor: ".+"
+  invoice_number: "^\\S+$"
+  date: "^\\d{4}-\\d{2}-\\d{2}$"
+  total: "^\\d+\\.\\d{2}$"
