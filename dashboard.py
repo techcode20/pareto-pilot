@@ -15,7 +15,11 @@ st.caption("Local models only. Every point is one pipeline configuration evaluat
 
 with st.sidebar:
     st.header("Data")
-    db = st.text_input("Results database", "results/results.sqlite")
+    _default_db = "data/sample_results.sqlite" if (
+        not pathlib.Path("results/results.sqlite").exists()
+        and pathlib.Path("data/sample_results.sqlite").exists()
+    ) else "results/results.sqlite"
+    db = st.text_input("Results database", _default_db)
     spec_path = st.text_input("Task spec", "tasks/invoice.yaml")
     spec = load_spec(spec_path)
     searches = dd.list_searches(db, spec.name)

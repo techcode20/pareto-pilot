@@ -23,12 +23,14 @@ htmlcov/
 *.db
 *.sqlite
 *.sqlite3
+!data/sample_results.sqlite
 
 # Results (runtime output only — do NOT blanket-ignore *.json: that would
 # also hide frontend/package.json + package-lock.json from releases)
 results/
 data/news_cache.json
 retrain_trigger.json
+export/
 
 # IDE
 .vscode/
