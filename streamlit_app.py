@@ -1,14 +1,16 @@
 """ParetoPilot on Streamlit — visual recreation of the main (React) frontend.
 
-Streamlit Cloud has no local Ollama/GPU, so this deployment is a faithful
-demo of the real UI over the committed sample benchmark data
-(data/sample_results.sqlite): Ask runs a deterministic demo extractor for
-invoices, Search plots the sample Pareto frontier, Models/Reports show the
-measured sample stats. For live chat/code/summaries with YOUR models, run
-the full app locally — see README.md Quickstart.
+Streamlit Cloud has no local Ollama/GPU, so Ask executes in the VISITOR's
+browser against their own Ollama (127.0.0.1:11434) via the custom component
+in streamlit_components/ollama_chat — streaming chat and schema-guided
+invoice/ticket extraction with whatever models they have installed. If
+Ollama is unreachable it falls back to a deterministic demo extractor.
+Search/Models/Reports render the committed sample benchmark data
+(data/sample_results.sqlite). The full app (FastAPI + routing + tools)
+runs locally — see README.md Quickstart.
 
 Deploy: share.streamlit.io -> New app -> repo techcode20/pareto-pilot,
-branch main, main file streamlit_app.py.
+branch main, main file streamlit_app.py (dashboard.py forwards here too).
 """
 import pathlib
 import re
@@ -20,6 +22,13 @@ import streamlit as st
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 st.set_page_config(page_title="ParetoPilot", layout="wide", initial_sidebar_state="collapsed")
+
+# Custom component: renders the exact Ask input card and executes against the
+# VISITOR's own Ollama (127.0.0.1:11434 in their browser), streaming tokens.
+_ollama_chat = st.components.v1.declare_component(
+    "ollama_chat",
+    path=str(pathlib.Path(__file__).resolve().parent / "streamlit_components" / "ollama_chat"),
+)
 
 # ---------------------------------------------------------------------------
 # Theme: match the React frontend (light, white cards, brand blue)
@@ -216,50 +225,67 @@ if TAB == "Ask":
         unsafe_allow_html=True,
     )
     main_col, side_col = st.columns([2.05, 1], gap="large")
+    fields = None
+    answer_text = None
+    result_model = None
+    result_latency_s = None
+    visitor_models = []
+    demo_fallback = False
     with main_col:
-        with st.container(border=True):
-            st.markdown('<div class="pp-label">INPUT</div>', unsafe_allow_html=True)
-            default_text = (
-                "Bluewave Logistics\nInvoice No: INV-4821\nDate: 8 Aug 2025\nTotal Due: INR 951.83"
+        chat_result = _ollama_chat(
+            initialPrompt="Bluewave Logistics\nInvoice No: INV-4821\nDate: 8 Aug 2025\nTotal Due: INR 951.83",
+            key="ollama_chat",
+        )
+        if isinstance(chat_result, dict):
+            visitor_models = chat_result.get("models") or []
+            if chat_result.get("error"):
+                st.warning(
+                    "Could not reach Ollama on this computer. Start it with `ollama serve` "
+                    "(pull a model first, e.g. `ollama pull llama3.2:3b`); if your browser blocks "
+                    "the connection, restart Ollama with OLLAMA_ORIGINS=* set. "
+                    "Showing the deterministic demo extractor for invoices instead."
+                )
+                _p0 = chat_result.get("prompt") or ""
+                if re.search(r"invoice", _p0, re.I):
+                    fields = demo_extract(_p0)
+                    demo_fallback = True
+            elif chat_result.get("fields"):
+                fields = {k: str(v) for k, v in chat_result["fields"].items()}
+                try:
+                    from pp.pipeline import normalize_invoice_fields
+                    if "vendor" in fields or "total" in fields:
+                        fields = normalize_invoice_fields(fields)
+                except Exception:
+                    pass
+                result_model = chat_result.get("modelClean") or chat_result.get("model")
+                result_latency_s = (chat_result.get("latencyMs") or 0) / 1000.0
+            elif chat_result.get("answer"):
+                answer_text = chat_result["answer"]
+                result_model = chat_result.get("modelClean") or chat_result.get("model")
+                result_latency_s = (chat_result.get("latencyMs") or 0) / 1000.0
+
+        if fields or answer_text:
+            valid = len(fields) >= 1 if fields else bool(answer_text)
+            if fields:
+                valid = len(fields) >= 4 or "urgency" in fields
+            kind = (chat_result or {}).get("kind") if isinstance(chat_result, dict) else None
+            classified_desc = (
+                "Invoice extraction, complexity 0.4" if kind == "invoice" or demo_fallback
+                else "Ticket urgency" if kind == "ticket"
+                else "General, complexity 0.4"
             )
-            text = st.text_area("input", value=default_text, height=110,
-                                label_visibility="collapsed")
-            c1, c2, c3, c4, c5 = st.columns([1.5, 1.9, 1.5, 1.1, 1.4])
-            with c1:
-                task = st.selectbox("Task", ["Task: auto-detect", "Task: Invoice extraction",
-                                             "Task: Ticket urgency", "Task: Short QA",
-                                             "Task: General question"], label_visibility="collapsed")
-            with c2:
-                _acc = st.selectbox("Accuracy", ["Accuracy at least 90%", "Accuracy at least 80%",
-                                                 "Accuracy at least 50%"], label_visibility="collapsed")
-            with c3:
-                _lat = st.selectbox("Latency", ["Answer within 10 s", "Answer within 30 s",
-                                                "Answer within 60 s"], label_visibility="collapsed")
-            with c4:
-                _auto = st.checkbox("Run automatically", value=True)
-            with c5:
-                clicked = st.button("Analyze and run", type="primary", use_container_width=True)
-
-        if clicked:
-            st.session_state["demo_fields"] = demo_extract(text)
-            st.session_state["demo_text"] = text
-
-        fields = st.session_state.get("demo_fields")
-        if fields:
-            valid = len(fields) >= 4
             left, right = st.columns(2, gap="large")
             with left:
                 with st.container(border=True):
                     st.markdown("**What happened**", unsafe_allow_html=True)
                     steps = [
-                        ("Classified the input", "Invoice extraction, complexity 0.4"),
-                        ("Chose a model", f"{BEST['model'] if BEST else '—'}: best measured sample model"),
-                        ("Ran it locally", "Demo extractor ran in this page (no LLM on Streamlit Cloud)"),
+                        ("Classified the input", classified_desc),
+                        ("Chose a model", f"{result_model or (BEST['model'] if BEST else '—')}: your local Ollama model" if not demo_fallback else f"{BEST['model'] if BEST else '—'}: best measured sample model"),
+                        ("Ran it locally", "Demo extractor ran in this page (no LLM on Streamlit Cloud)" if demo_fallback else f"It ran on your computer in {result_latency_s:.1f} s"),
                         ("Checked the output", "Every field present and correctly formatted" if valid else "Some fields missing — check the input"),
                     ]
                     rows = []
                     for i, (title, desc) in enumerate(steps):
-                        border = ""  # connector omitted in demo for simplicity
                         rows.append(
                             f'<div style="display:flex;gap:12px;margin-top:14px">'
                             f'<span style="flex:none;width:24px;height:24px;border-radius:50%;border:2px solid #059669;color:#059669;'
@@ -279,23 +305,46 @@ if TAB == "Ask":
                         f'<span style="font-weight:700;color:#0F172A">Result</span>{badge}</div>',
                         unsafe_allow_html=True,
                     )
-                    for k in ["vendor", "invoice_number", "date", "total"]:
-                        v = fields.get(k, "—")
-                        st.markdown(
-                            f'<div style="display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid #F1F5F9;padding:12px 0">'
-                            f'<span style="color:#64748B">{k}</span>'
-                            f'<span class="pp-mono" style="font-weight:500;color:#0F172A;text-align:right">{v}</span></div>',
-                            unsafe_allow_html=True,
-                        )
-                    st.caption("Demo extractor (deterministic) — the full app routes this through a local LLM with verification. See README Quickstart.")
+                    if fields:
+                        for k in ["vendor", "invoice_number", "date", "total", "urgency"]:
+                            if k not in fields:
+                                continue
+                            v = fields.get(k, "—")
+                            st.markdown(
+                                f'<div style="display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid #F1F5F9;padding:12px 0">'
+                                f'<span style="color:#64748B">{k}</span>'
+                                f'<span class="pp-mono" style="font-weight:500;color:#0F172A;text-align:right">{v}</span></div>',
+                                unsafe_allow_html=True,
+                            )
+                    else:
+                        st.markdown(answer_text or "")
+                    if demo_fallback:
+                        st.caption("Demo extractor (deterministic) — the full app routes this through a local LLM with verification. See README Quickstart.")
         else:
-            st.info("This Streamlit deployment is a demo over sample benchmark data. "
-                    "Run ParetoPilot locally (README Quickstart) for live chat, code, summaries and your own Ollama models.")
+            st.info("Ask runs on YOUR computer's Ollama (127.0.0.1:11434) right from this page. "
+                    "Start Ollama, pull any model, then click Analyze and run. "
+                    "Search, Models and Reports below use the committed sample benchmark data.")
 
     with side_col:
         with st.container(border=True):
             st.markdown('<div class="pp-label">WHY THIS MODEL</div>', unsafe_allow_html=True)
-            if fields and BEST:
+            _sample_for_result = next((m for m in MODELS if m["model"] == result_model), None) if result_model else None
+            if result_model:
+                _sz = next((m.get("size", 0) / 1e6 for m in visitor_models
+                            if (m.get("clean") or m.get("name")) == result_model), 0)
+                _acc_txt = f"{_sample_for_result['acc']:.0%}" if _sample_for_result else "—"
+                _acc_label = "accuracy" if _sample_for_result else "accuracy (unmeasured)"
+                st.markdown(
+                    f'<div style="font-size:22px;font-weight:700;color:#0F172A;margin-top:8px">{result_model}</div>'
+                    f'<div style="color:#64748B;font-size:15px">{_sz:.0f} MB · your local Ollama</div>'
+                    f'<div style="display:flex;gap:40px;margin-top:20px">'
+                    f'<div><div style="font-size:26px;font-weight:600;color:#0F172A">{_acc_txt}</div>'
+                    f'<div style="color:#64748B;font-size:14px">{_acc_label}</div></div>'
+                    f'<div><div style="font-size:26px;font-weight:600;color:#0F172A">{(result_latency_s or 0):.1f} <span style="font-size:18px;color:#64748B">s</span></div>'
+                    f'<div style="color:#64748B;font-size:14px">per answer</div></div></div>',
+                    unsafe_allow_html=True,
+                )
+            elif fields and BEST:
                 st.markdown(
                     f'<div style="font-size:22px;font-weight:700;color:#0F172A;margin-top:8px">{BEST["model"]}</div>'
                     f'<div style="color:#64748B;font-size:15px">{BEST["size_mb"]:.0f} MB · sample-data pick</div>'
@@ -314,8 +363,36 @@ if TAB == "Ask":
                 )
         st.markdown('<div class="pp-label" style="margin:16px 0 12px">OTHER OPTIONS</div>',
                     unsafe_allow_html=True)
-        st.markdown(other_options_html(exclude_model=BEST["model"] if fields and BEST else None),
-                    unsafe_allow_html=True)
+        if visitor_models:
+            _vcards = []
+            for _m in visitor_models:
+                _clean = _m.get("clean") or _m.get("name") or ""
+                if _clean == result_model:
+                    continue
+                _sample = next((x for x in MODELS if x["model"] == _clean), None)
+                if _sample:
+                    _label, _cls = verdict(_sample["acc"], _sample["lat"])
+                    _line = f"{_m.get('size', 0) / 1e6:.0f} MB · {_sample['acc']:.0%} · {_sample['lat']:.1f} s"
+                    _pct = _sample["acc"] * 100
+                else:
+                    _label, _cls = "No runs yet", "pp-badge-grey"
+                    _line = f"{_m.get('size', 0) / 1e6:.0f} MB · no measured runs yet"
+                    _pct = 0
+                _vcards.append(
+                    f'<div style="background:#fff;border:1px solid #E5E7EB;border-radius:12px;padding:16px 20px;margin-bottom:12px">'
+                    f'<div style="display:flex;justify-content:space-between;align-items:center;gap:12px">'
+                    f'<span style="font-weight:600;color:#0F172A">{_clean}</span>'
+                    f'<span class="pp-badge {_cls}">{_label}</span></div>'
+                    f'<div class="pp-mono" style="font-size:14px;color:#64748B;margin-top:4px">{_line}</div>'
+                    f'<div style="height:6px;border-radius:999px;background:#F1F5F9;margin-top:10px">'
+                    f'<div style="height:100%;border-radius:999px;background:#94A3B8;width:{_pct:.0f}%"></div></div></div>'
+                )
+            st.markdown("\n".join(_vcards[:5]), unsafe_allow_html=True)
+            if len(_vcards) > 5:
+                st.caption(f"+{len(_vcards) - 5} more in the Models tab")
+        else:
+            st.markdown(other_options_html(exclude_model=BEST["model"] if fields and BEST else None),
+                        unsafe_allow_html=True)
 
 elif TAB == "Search":
     st.markdown('<div class="pp-h1">Search</div>', unsafe_allow_html=True)

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Inter', system-ui, sans-serif; background: transparent; color: #0F172A; }
+  .card { background: #fff; border: 1px solid #E5E7EB; border-radius: 12px; box-shadow: 0 1px 2px rgba(15,23,42,.04); overflow: hidden; }
+  .card-body { padding: 16px 20px 8px; }
+  .label { font-size: 14px; font-weight: 600; letter-spacing: .04em; color: #64748B; }
+ textarea {
+    width: 100%; margin-top: 8px; border: 0; outline: none; resize: vertical;
+    font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 15px; line-height: 1.65;
+    color: #0F172A; background: transparent; min-height: 96px;
+  }
+  textarea::placeholder { color: #94A3B8; font-family: 'Inter', system-ui, sans-serif; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-top: 1px solid #E5E7EB; padding: 14px 20px; }
+  select {
+    height: 44px; border-radius: 8px; border: 1px solid #CBD5E1; background: #fff;
+    padding: 0 32px 0 12px; font-size: 15px; color: #1E293B; font-family: 'Inter', system-ui, sans-serif;
+  }
+  .check { display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: 15px; color: #334155; cursor: pointer; }
+  .check input { width: 18px; height: 18px; accent-color: #2D4BEE; }
+  .analyze {
+    height: 44px; min-width: 122px; border: 0; border-radius: 8px; background: #2D4BEE; color: #fff;
+    font-size: 15px; font-weight: 600; line-height: 1.25; cursor: pointer; padding: 0 16px;
+  }
+  .analyze:hover { background: #2140D6; }
+  .analyze:disabled { opacity: .6; cursor: wait; }
+  .live { padding: 4px 20px 16px; }
+  .status { font-size: 13px; color: #94A3B8; min-height: 18px; }
+  .answer { white-space: pre-wrap; word-break: break-word; font-size: 15px; line-height: 1.65; max-height: 300px; overflow-y: auto; margin-top: 6px; }
+  .cursor { color: #2D4BEE; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .error { display: none; margin: 0 20px 16px; background: #FEF2F2; border: 1px solid #FECACA; color: #B91C1C;
+           border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 1.5; }
+  .error code { font-family: 'JetBrains Mono', monospace; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="card-body">
+    <div class="label">INPUT</div>
+    <textarea id="prompt" spellcheck="false" placeholder="Ask anything — a question, writing or code help, a summary… or paste an invoice or ticket.">Bluewave Logistics
+Invoice No: INV-4821
+Date: 8 Aug 2025
+Total Due: INR 951.83</textarea>
+  </div>
+  <div class="controls">
+    <select id="task">
+      <option value="auto">Task: auto-detect</option>
+      <option value="invoice_extraction">Task: Invoice extraction</option>
+      <option value="ticket_urgency">Task: Ticket urgency</option>
+      <option value="short_qa">Task: Short QA</option>
+      <option value="general">Task: General question</option>
+    </select>
+    <select id="acc">
+      <option>Accuracy at least 90%</option>
+      <option>Accuracy at least 80%</option>
+      <option>Accuracy at least 50%</option>
+    </select>
+    <select id="lat">
+      <option>Answer within 10 s</option>
+      <option>Answer within 30 s</option>
+      <option>Answer within 60 s</option>
+    </select>
+    <label class="check"><input type="checkbox" id="autorun" checked /> Run<br />automatically</label>
+    <button class="analyze" id="analyze">Analyze<br />and run</button>
+  </div>
+  <div class="live">
+    <div class="status" id="status"></div>
+    <div class="answer" id="answer"></div>
+  </div>
+  <div class="error" id="error"></div>
+</div>
+
+<script>
+  const BASES = ["http://127.0.0.1:11434", "http://localhost:11434"];
+  const PREF = ["qwen3-0.6b-q8-t02", "hf.co/Qwen/Qwen3-0.6B-GGUF:Q8_0", "gemma3-1b-t02", "gemma3:1b",
+                "qwen3-0.6b-q4-t02", "hf.co/unsloth/Qwen3-0.6B-GGUF:Q4_K_M", "gemma-strict-t02", "gemma-strict"];
+  const ta = document.getElementById("prompt");
+  const btn = document.getElementById("analyze");
+  const statusEl = document.getElementById("status");
+  const answerEl = document.getElementById("answer");
+  const errorEl = document.getElementById("error");
+  let edited = false;
+  ta.addEventListener("input", () => { edited = true; });
+
+  function cleanName(n) { return n.endsWith(":latest") ? n.slice(0, -7) : n; }
+
+  function pickModel(models) {
+    const cleaned = models.map(m => ({ ...m, clean: cleanName(m.name) }));
+    for (const p of PREF) {
+      const hit = cleaned.find(m => m.clean === p);
+      if (hit) return hit;
+    }
+    const usable = cleaned.filter(m => !m.clean.toLowerCase().includes("embed"));
+    const qwen = usable.filter(m => m.clean.toLowerCase().includes("qwen") && m.size <= 12e9)
+      .sort((a, b) => b.size - a.size);
+    if (qwen.length) return qwen[0];
+    const chatty = usable.filter(m => m.size >= 200e6 && m.size <= 12e9)
+      .sort((a, b) => Math.abs(a.size / 1e6 - 2000) - Math.abs(b.size / 1e6 - 2000));
+    if (chatty.length) return chatty[0];
+    return usable.sort((a, b) => a.size - b.size)[0] || null;
+  }
+
+  async function discover() {
+    let lastErr = null;
+    for (const base of BASES) {
+      try {
+        const res = await fetch(base + "/api/tags");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        return { base, models: data.models || [] };
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error("Ollama not reachable");
+  }
+
+  // Incremental <think> stripping (tags may split across chunks).
+  function makeThinker() {
+    let inThink = false;
+    return (delta) => {
+      let out = "";
+      while (delta) {
+        if (inThink) {
+          const end = delta.indexOf("</think>");
+          if (end === -1) return out;
+          delta = delta.slice(end + 8);
+          inThink = false;
+        } else if (delta.includes("<think>")) {
+          const idx = delta.indexOf("<think>");
+          out += delta.slice(0, idx);
+          delta = delta.slice(idx + 7);
+          inThink = true;
+        } else { out += delta; delta = ""; }
+      }
+      return out.replace(/<\/?think>/g, "");
+    };
+  }
+
+  function setValue(v) {
+    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setComponentValue", value: v }, "*");
+  }
+  function setFrameHeight() {
+    window.parent.postMessage({
+      isStreamlitMessage: true, type: "streamlit:setFrameHeight",
+      height: document.documentElement.scrollHeight,
+    }, "*");
+  }
+
+  window.addEventListener("message", (e) => {
+    const d = e.data || {};
+    if (d.type && d.type !== "streamlit:render") return;
+    const args = d.args || d;
+    if (args.initialPrompt && !edited) ta.value = args.initialPrompt;
+    setFrameHeight();
+  });
+  window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1 }, "*");
+  setTimeout(setFrameHeight, 800);
+  // Report height on load and whenever content grows (live answers), even
+  // before the first render event arrives.
+  window.addEventListener("load", setFrameHeight);
+  setFrameHeight();
+  setTimeout(setFrameHeight, 400);
+  if (window.ResizeObserver) new ResizeObserver(setFrameHeight).observe(document.body);
+
+  function isInvoicePrompt(p, taskSel) {
+    if (taskSel === "invoice_extraction") return true;
+    if (taskSel && taskSel !== "auto") return false;
+    return /invoice/i.test(p) && /(INV[-\s]?\d|invoice\s*(no|number))/i.test(p);
+  }
+
+  btn.addEventListener("click", async () => {
+    const prompt = ta.value.trim();
+    if (!prompt) return;
+    btn.disabled = true;
+    btn.innerHTML = "Analyzing…";
+    errorEl.style.display = "none";
+    answerEl.textContent = "";
+    statusEl.textContent = "Connecting to your local Ollama…";
+    const t0 = performance.now();
+    const taskSel = document.getElementById("task").value;
+    try {
+      const { base, models } = await discover();
+      const picked = pickModel(models);
+      if (!picked) throw new Error("No models installed in Ollama (run: ollama pull llama3.2:3b)");
+      statusEl.textContent = "Running " + picked.clean + " on your computer…";
+      const invoice = isInvoicePrompt(prompt, taskSel);
+      const ticket = taskSel === "ticket_urgency";
+      let messages, format;
+      if (invoice) {
+        messages = [
+          { role: "system", content: "You are a precise information-extraction engine. Task: Extract the vendor name, invoice number, invoice date (ISO format YYYY-MM-DD) and total amount (number only, 2 decimals, no currency symbol) from invoice text. Rules: copy values exactly as written; normalize dates to ISO and totals to plain decimals; never invent values. Output ONLY a JSON object with exactly these keys: vendor, invoice_number, date, total. All values are strings." },
+          { role: "user", content: prompt },
+        ];
+        format = { type: "object", properties: { vendor: { type: "string" }, invoice_number: { type: "string" }, date: { type: "string" }, total: { type: "string" } }, required: ["vendor", "invoice_number", "date", "total"] };
+      } else if (ticket) {
+        messages = [
+          { role: "system", content: "Classify the urgency of this customer support ticket as exactly one of: low, medium, high, critical. Output ONLY a JSON object with key \"urgency\"." },
+          { role: "user", content: prompt },
+        ];
+        format = { type: "object", properties: { urgency: { type: "string" } }, required: ["urgency"] };
+      } else {
+        messages = [
+          { role: "system", content: "You are a helpful assistant running locally. Do whatever the user asks: answer questions, explain concepts, write or edit text and code, summarise or translate pasted material, and solve problems. Follow the requested format and length; use their language. Plain text or markdown — no JSON unless asked." },
+          { role: "user", content: prompt },
+        ];
+      }
+      const body = { model: picked.name, messages, stream: true, options: { num_predict: 1024 } };
+      if (format) body.format = format;
+      if (picked.clean.toLowerCase().includes("qwen")) { body.think = false; messages[1].content += "\n/no_think"; }
+      const res = await fetch(base + "/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error("Ollama error HTTP " + res.status);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      const thinkStrip = makeThinker();
+      let buf = "", full = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line) continue;
+          let chunk;
+          try { chunk = JSON.parse(line); } catch { continue; }
+          const delta = thinkStrip((chunk.message && chunk.message.content) || "");
+          if (delta) {
+            full += delta;
+            answerEl.textContent = invoice || ticket ? full : answerEl.textContent + delta;
+            answerEl.scrollTop = answerEl.scrollHeight;
+            setFrameHeight();
+          }
+        }
+      }
+      statusEl.textContent = "";
+      let fields = null;
+      if (invoice || ticket) {
+        try { fields = JSON.parse(full); } catch { fields = null; }
+      }
+      setValue({
+        kind: invoice ? "invoice" : ticket ? "ticket" : "chat",
+        prompt, answer: full, fields,
+        model: picked.name, modelClean: picked.clean,
+        latencyMs: Math.round(performance.now() - t0),
+        models: models.map(m => ({ name: m.name, clean: cleanName(m.name), size: m.size })),
+        error: null,
+      });
+    } catch (e) {
+      statusEl.textContent = "";
+      errorEl.style.display = "block";
+      errorEl.innerHTML = "Could not reach Ollama on this computer (" + String(e && e.message || e) + ").<br>" +
+        "Start it with <code>ollama serve</code> (pull a model first, e.g. <code>ollama pull llama3.2:3b</code>), " +
+        "and if your browser blocks the connection, restart Ollama with <code>OLLAMA_ORIGINS=*</code> set, then try again.";
+      setValue({ kind: "error", prompt, answer: "", fields: null, model: null, latencyMs: 0, models: [], error: String(e && e.message || e) });
+      setFrameHeight();
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = "Analyze<br />and run";
+    }
+  });
+</script>
+</body>
+</html>

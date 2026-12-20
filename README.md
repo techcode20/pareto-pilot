@@ -41,6 +41,29 @@ the fresh stats.
 > Open the app at **http://127.0.0.1:8000/** — double-clicking the `.html`
 > files shows a blank page, because browsers block the JS bundle from `file://`.
 
+### Streamlit demo
+
+The repo also deploys to Streamlit Cloud as a recreation of this UI
+(`streamlit_app.py`; the legacy `dashboard.py` entrypoint forwards there too).
+Deploy via share.streamlit.io → New app → this repo, branch `main`, main file
+`streamlit_app.py`. Ask runs in the visitor's browser against **their own**
+Ollama (`127.0.0.1:11434`, streaming — start Ollama first; if the browser
+blocks it, restart Ollama with `OLLAMA_ORIGINS=*` set), with a deterministic
+demo extractor as fallback. Search/Models/Reports render the committed
+sample benchmark data (`data/sample_results.sqlite`). For the full app
+(routing, tools, benchmarks, per-user isolation), use the local install above.
+
+### Streamlit demo
+
+The repo also deploys to Streamlit Cloud as a visual recreation of this UI
+over committed sample benchmark data (`data/sample_results.sqlite`): Ask
+runs in your browser against **your own** Ollama (`127.0.0.1:11434`, streaming),
+falling back to a deterministic demo extractor when Ollama isn't reachable.
+Deploy via share.streamlit.io → New app → this repo, branch `main`, main file
+`streamlit_app.py` (the legacy `dashboard.py` entrypoint forwards there too).
+For the full app (routing, tools, benchmarks, per-user isolation), use the
+local install above.
+
 ## What you can do in Ask
 
 - **Ask anything** — questions, explanations, writing, code, translations:
