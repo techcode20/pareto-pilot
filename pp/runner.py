@@ -3,18 +3,29 @@ import requests
 
 THINK_RE = re.compile(r"<think>.*?</think>", re.S)
 
-# Uniform sampling temperature for every model. The -t02 variants bake 0.2
-# into their Modelfile, but bare models (e.g. gemma3:1b, hf.co/*:Q8_0) fall
-# back to Ollama's default 0.8 and ramble to the token cap — slow and wordy.
-# Sending 0.2 explicitly makes bare models behave like the -t02 variants;
-# callers that pass their own temperature (e.g. the prompt rewriter's 0.9
+# Sampling-temperature parity: -t02 variants bake a low temperature into
+# their Modelfile and answer directly, but bare models (e.g. gemma3:1b
+# bakes 1.0, hf.co/*:Q8_0 similar) ramble to the token cap — slow and wordy.
+# Send temperature 0.2 explicitly ONLY for non-t02 models so they behave
+# like the -t02 variants; -t02 models are left completely untouched (their
+# baked Modelfile value and cache keys are exactly as before) and callers
+# that pass their own temperature (e.g. the prompt rewriter's 0.9
 # exploration) still win.
 DEFAULT_TEMPERATURE = 0.2
+_T02_RE = re.compile(r"-t0\d", re.I)
+
+
+def _default_options(model: str) -> dict:
+    opts = {}
+    if not _T02_RE.search(model or ""):
+        opts["temperature"] = DEFAULT_TEMPERATURE
+    return opts
 
 class OllamaRunner:
     """Calls a local Ollama server. Responses are cached in SQLite.
     Cached entries keep the ORIGINAL latency, so cache hits never distort timing.
-    Temperature defaults to DEFAULT_TEMPERATURE unless the caller overrides it."""
+    Non-t02 models default to temperature 0.2 (see DEFAULT_TEMPERATURE);
+    -t02 models keep their baked Modelfile temperature untouched."""
 
     def __init__(self, host="http://localhost:11434", cache_path=None, timeout=90, num_ctx=4096, max_new_tokens=256):
         if cache_path is None:
@@ -40,7 +51,7 @@ class OllamaRunner:
     def chat(self, model, messages, schema=None, options=None, think=None, use_cache=True, logprobs=False):
         payload = {"model": model, "messages": messages, "stream": False, "keep_alive": "10m"}
         if schema: payload["format"] = schema
-        opts = {"temperature": DEFAULT_TEMPERATURE}
+        opts = _default_options(model)
         if self.num_ctx: opts["num_ctx"] = self.num_ctx
         opts.update(options or {})
         if think is not None: payload["think"] = think
@@ -97,7 +108,7 @@ class OllamaRunner:
         stats in the same shape chat() returns. No caching (streamed calls
         are the live chat path; chat() remains the cached path)."""
         payload = {"model": model, "messages": messages, "stream": True, "keep_alive": "10m"}
-        opts = {"temperature": DEFAULT_TEMPERATURE}
+        opts = _default_options(model)
         if self.num_ctx: opts["num_ctx"] = self.num_ctx
         opts.update(options or {})
         if think is not None:

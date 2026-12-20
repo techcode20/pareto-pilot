@@ -109,16 +109,12 @@ const NARRATION = ['the user is', 'the user wants', 'the user asked', 'the user 
   "let me think", "let me see", "let's see", 'let me check', 'let me plan', 'let me start by',
   'let me explain', 'i need to recall', 'i need to check', 'i need to write', "okay, i need",
   "okay, let's", 'i should outline', "first, i should", "first, i'll", 'first, let me'];
-const FILLER_OPENERS = ['sure', 'certainly', 'of course', 'great question', 'happy to help',
-  "here's", 'here is', 'absolutely', 'definitely'];
 function stripNarration(text) {
   let t = (text || '').replace(/<\/?think>/g, '');
   const paras = t.split('\n\n');
   while (paras.length > 1) {
     const first = paras[0].trim().toLowerCase();
     if (NARRATION.some((m) => first.slice(0, 90).includes(m))) paras.shift();
-    else if (paras[0].trim().split(/\s+/).length <= 12
-      && FILLER_OPENERS.some((o) => first.startsWith(o))) paras.shift();
     else break;
   }
   return paras.join('\n\n').trim();
@@ -368,7 +364,7 @@ async function runLocal(payload, hooks = {}) {
     }
   }
 
-  let system = 'You are a helpful assistant running locally. Do whatever the user asks: answer questions, explain concepts, write or edit text and code, summarise or translate pasted material, make lists/plans, and solve problems. Follow the requested format and length; use their language. Plain text or markdown — no JSON unless asked. ANSWER RULES: Answer directly — your first line is the answer. No preamble ("Sure", "Certainly", "Here is..."), no restating the question, no closing filler. Give only what was asked, as briefly as the task allows, then STOP. No extra examples, caveats or follow-up offers unless asked.';
+  let system = 'You are a helpful assistant running locally. Do whatever the user asks: answer questions, explain concepts, write or edit text and code, summarise or translate pasted material, make lists/plans, and solve problems. Follow the requested format and length; use their language. Plain text or markdown — no JSON unless asked.';
   if (summarize) {
     system += ' SUMMARY RULES: Output ONLY the summary itself — no preamble, no commentary. Use ONLY facts present in their text: do not invent names, numbers, dates or opinions. Preserve important names, places, dates and numbers exactly. Cover ALL main points in logical order. Match the requested length/format.';
   }
@@ -382,9 +378,10 @@ async function runLocal(payload, hooks = {}) {
     model: picked.name,
     messages: [{ role: 'system', content: system }, { role: 'user', content: userContent }],
     stream: !!hooks.stream,
-    // Uniform temperature 0.2 like the backend: bare models without a
-    // baked-in temperature would otherwise default to 0.8 and ramble.
-    options: { temperature: 0.2, num_predict: summarize ? 1024 : (task === 'short_qa' ? 256 : (payload.max_latency_s && payload.max_latency_s <= 10 && !codeReq ? 512 : 1024)) },
+    // Temperature 0.2 only for non-t02 models (like the backend runner):
+    // -t02 variants keep their baked Modelfile temperature untouched, bare
+    // models (baked ~1.0) would otherwise ramble.
+    options: { ...(/-t0\d/i.test(picked.clean) ? {} : { temperature: 0.2 }), num_predict: summarize ? 1024 : (payload.max_latency_s && payload.max_latency_s <= 10 && !codeReq ? 512 : 1024) },
   };
   if (isInvoice) {
     body.messages = [
