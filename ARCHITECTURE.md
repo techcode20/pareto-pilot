@@ -209,19 +209,26 @@ Small local models hallucinate and drop facts, so both paths clamp them:
 
 ## 11. Streamlit deployment
 
-`streamlit_app.py` recreates the React UI (custom CSS theme, same layout/tabs)
-over the committed sample DB (`data/sample_results.sqlite`). Its Ask tab is a
-custom component (`streamlit_components/ollama_chat/index.html`, manual
-Streamlit component protocol) that runs **in the visitor's browser against
-their own Ollama** — model discovery via `/api/tags`, streamed chat, and
-schema mode for invoices/tickets — returning results to Streamlit for the
-steps/result/sidebar rendering. `dashboard.py` is a shim forwarding to it, so
-either main-file choice serves the same frontend. Known constraint: from a
-public HTTPS origin, Chrome's Private Network Access rules can block
+`streamlit_app.py` embeds the actual built React frontend full-bleed — no
+recreated Streamlit UI. `frontend/embed_streamlit.py` copies `frontend/dist`
+into `streamlit_components/pareto_app` and injects the Streamlit component
+protocol script (componentReady + dynamic frame height) into the copied
+`index.html`; re-run it after every frontend build. Inside the component
+(served under `/component/`), `frontend/src/lib/api.js` delegates to
+`frontend/src/lib/localApi.js` ("local mode", also `?local=1`): execution
+runs **in the visitor's browser against their own Ollama** — model discovery
+via `/api/tags`, streamed chat, schema mode for invoices/tickets,
+calculator/summarize/code handling mirroring the backend semantics — with
+registry/news data from the committed sample snapshot
+(`frontend/public/sample.json`) and run records in `localStorage`.
+`dashboard.py` is a shim forwarding to it, so either main-file choice
+serves the same frontend. The superseded `streamlit_components/ollama_chat`
+component is kept for reference only. Known constraint: from a public
+HTTPS origin, Chrome's Private Network Access rules can block
 browser→loopback calls (Ollama answers CORS but not PNA preflights — verified
-403), so on Streamlit Cloud the component shows reachability guidance and
-falls back to its deterministic demo extractor; over plain HTTP (local
-Streamlit) or Firefox it connects directly. Full app deployment: `DEPLOYMENT.md`.
+403), so on Streamlit Cloud Ask shows an error instead of fake results;
+over plain HTTP (local Streamlit) or Firefox it connects directly. Full app
+deployment: `DEPLOYMENT.md`.
 
 ## 12. Data, storage & configuration
 

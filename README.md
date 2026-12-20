@@ -43,27 +43,25 @@ the fresh stats.
 
 ### Streamlit demo
 
-The repo also deploys to Streamlit Cloud as a recreation of this UI
-(`streamlit_app.py`; the legacy `dashboard.py` entrypoint forwards there too).
-Deploy via share.streamlit.io → New app → this repo, branch `main`, main file
-`streamlit_app.py`. Ask runs in the visitor's browser against **their own**
-Ollama (`127.0.0.1:11434`, streaming — start Ollama first; if the browser
-blocks it, restart Ollama with `OLLAMA_ORIGINS=*` set), with a deterministic
-demo extractor as fallback. Search/Models/Reports render the committed
-sample benchmark data (`data/sample_results.sqlite`). For the full app
-(routing, tools, benchmarks, per-user isolation), use the local install above.
-
-### Streamlit demo
-
-The repo also deploys to Streamlit Cloud as a visual recreation of this UI
-over committed sample benchmark data (`data/sample_results.sqlite`): Ask
-runs in your browser against **your own** Ollama (`127.0.0.1:11434`, streaming),
-falling back to a deterministic demo extractor when Ollama isn't reachable.
-Deploy via share.streamlit.io → New app → this repo, branch `main`, main file
-`streamlit_app.py` (the legacy `dashboard.py` entrypoint forwards there too).
-For the full app (routing, tools, benchmarks, per-user isolation), use the
-local install above. For hosting a shared instance (Docker + HTTPS), see
-[DEPLOYMENT.md](DEPLOYMENT.md).
+The repo also deploys to Streamlit Cloud (`streamlit_app.py`; the legacy
+`dashboard.py` entrypoint forwards there too). It embeds the **actual built
+React frontend** (`streamlit_components/pareto_app`, copied from
+`frontend/dist` by `frontend/embed_streamlit.py` — re-run after every
+frontend build), so it is pixel- and behaviour-identical to the local app:
+same sizing, same empty idle input, no recreated Streamlit UI. In this
+embedded ("local") mode Ask runs in the visitor's browser against **their
+own** Ollama (`127.0.0.1:11434`, streaming, dynamic model discovery, schema
+extraction, calculator/summarize/code handling — see
+`frontend/src/lib/localApi.js`), while Search/Models/Reports use the
+committed sample snapshot (`frontend/public/sample.json`). Note: Chrome
+blocks HTTPS pages from calling loopback Ollama (Private Network Access),
+so on the public Streamlit Cloud URL Ask may be unreachable in Chrome —
+over plain HTTP (local Streamlit) or Firefox it connects directly; where
+blocked it shows an error instead of fake results. Deploy via
+share.streamlit.io → New app → this repo, branch `main`, main file
+`streamlit_app.py`. For the full app (routing, tools, benchmarks, per-user
+isolation), use the local install above. For hosting a shared instance
+(Docker + HTTPS), see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## What you can do in Ask
 

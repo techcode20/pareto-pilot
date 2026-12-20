@@ -52,9 +52,12 @@ with *their own* benchmarks, tools, and files.
 
 ## C. Streamlit demo
 
-`streamlit_app.py` recreates the frontend over committed sample data, and its Ask tab
-executes in the visitor's browser against their local Ollama (`127.0.0.1:11434`)
-via a custom component with live streaming.
+`streamlit_app.py` embeds the actual built React frontend full-bleed
+(`streamlit_components/pareto_app`, refreshed by `frontend/embed_streamlit.py`
+after every frontend build) — identical UI/sizing to localhost. In embedded
+local mode Ask executes in the visitor's browser against their local Ollama
+(`127.0.0.1:11434`) with live streaming; Search/Models/Reports use the
+committed sample snapshot (`frontend/public/sample.json`).
 
 Deploy: [share.streamlit.io](https://share.streamlit.io) → New app → repo
 `techcode20/pareto-pilot`, branch `main`, main file `streamlit_app.py`
@@ -66,4 +69,4 @@ Ollama builds don't, so on the public Streamlit deployment Ask will report
 "Ollama not reachable" in Chrome even when Ollama is running locally. Run the same
 Streamlit app locally over HTTP (`streamlit run streamlit_app.py` → `http://localhost:8501`)
 for live browser-Ollama, or use the Docker/local paths above for a guaranteed-working
-shared link. The demo extractor fallback still handles invoice examples offline.
+shared link. Where Ollama is unreachable, Ask shows an error — no fake/demo results.

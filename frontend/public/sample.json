@@ -1,0 +1,175 @@
+{
+ "registry": {
+  "gemma3-270m-t02": {
+   "size_mb": 325.666733,
+   "vram_mb": 0.0,
+   "task_stats": {
+    "invoice_extraction": {
+     "n": 1,
+     "alpha": 1.125,
+     "beta": 1.875,
+     "latency_sum": 3.3129373499999435,
+     "latency_sq": 10.975553885024649,
+     "cost_sum": 1078.9134834081592,
+     "lat_n": 1
+    }
+   }
+  },
+  "gemma3-1b-t02": {
+   "size_mb": 880.541695,
+   "vram_mb": 0.0,
+   "task_stats": {
+    "invoice_extraction": {
+     "n": 2,
+     "alpha": 2.5,
+     "beta": 1.5,
+     "latency_sum": 12.41161780001096,
+     "latency_sq": 77.83211538457726,
+     "cost_sum": 10928.946975313822,
+     "lat_n": 2
+    }
+   }
+  },
+  "qwen3-0.6b-q4-t02": {
+   "size_mb": 892.589833,
+   "vram_mb": 0.0,
+   "task_stats": {
+    "invoice_extraction": {
+     "n": 1,
+     "alpha": 1.0,
+     "beta": 2.0,
+     "latency_sum": 9.300630299994232,
+     "latency_sq": 86.5017239771708,
+     "cost_sum": 8301.648046266591,
+     "lat_n": 1
+    }
+   }
+  },
+  "qwen3-0.6b-q8-t02": {
+   "size_mb": 1135.335177,
+   "vram_mb": 0.0,
+   "task_stats": {
+    "invoice_extraction": {
+     "n": 2,
+     "alpha": 1.0,
+     "beta": 3.0,
+     "latency_sum": 24.546085300011462,
+     "latency_sq": 301.2602642936886,
+     "cost_sum": 27868.034098745607,
+     "lat_n": 2
+    }
+   }
+  },
+  "tiny-json-t02": {
+   "size_mb": 617.485434,
+   "vram_mb": 0.0,
+   "task_stats": {
+    "invoice_extraction": {
+     "n": 1,
+     "alpha": 1.25,
+     "beta": 1.75,
+     "latency_sum": 3.8928144999921184,
+     "latency_sq": 15.154004731348886,
+     "cost_sum": 2403.7562510091266,
+     "lat_n": 1
+    }
+   }
+  },
+  "gemma-strict-t02": {
+   "size_mb": 880.541695,
+   "vram_mb": 0.0,
+   "task_stats": {
+    "invoice_extraction": {
+     "n": 2,
+     "alpha": 2.5,
+     "beta": 1.5,
+     "latency_sum": 12.39061504999795,
+     "latency_sq": 76.76935487468914,
+     "cost_sum": 10910.453178217704,
+     "lat_n": 2
+    }
+   }
+  }
+ },
+ "news": {
+  "fetched_at": "2026-12-19T12:41:32+00:00",
+  "query": "Chennai",
+  "items": [
+   {
+    "title": "Bajaj Pulsar 125 Price in Chennai - BikeWale",
+    "published": "Sat, 19 Dec 2026 08:47:38 GMT",
+    "source": "BikeWale"
+   },
+   {
+    "title": "22nd Match (N), Indian Street Premier League at Verna, Dec 18 2026 - ESPN India",
+    "published": "Sat, 19 Dec 2026 11:31:41 GMT",
+    "source": "ESPN India"
+   },
+   {
+    "title": "TN CM inspects Chennai Metro Rail Phase 2 works - ThePrint",
+    "published": "Sat, 19 Dec 2026 11:45:16 GMT",
+    "source": "ThePrint"
+   },
+   {
+    "title": "ISPL: Chennai Singams thrash Delhi Superheros; Hyderabad beat Kolkata - Yahoo Sports",
+    "published": "Sat, 19 Dec 2026 07:16:00 GMT",
+    "source": "Yahoo Sports"
+   },
+   {
+    "title": "Three arrested with over 20,000 painkiller tablets in Chennai\u2019s Zam Bazaar - The Hindu",
+    "published": "Sat, 19 Dec 2026 11:02:04 GMT",
+    "source": "The Hindu"
+   },
+   {
+    "title": "Military Engineer Services Floats O&M Tender for Solar Projects in Chennai - Mercomindia.com",
+    "published": "Sat, 19 Dec 2026 07:14:41 GMT",
+    "source": "Mercomindia.com"
+   },
+   {
+    "title": "Three key stretches in Chennai to turn ideal model roads - The New Indian Express",
+    "published": "Sat, 19 Dec 2026 02:05:54 GMT",
+    "source": "The New Indian Express"
+   },
+   {
+    "title": "Chennai Super Kings Squad - Auction Tracker IPL 2027 - Cricbuzz",
+    "published": "Sat, 19 Dec 2026 08:31:13 GMT",
+    "source": "Cricbuzz"
+   },
+   {
+    "title": "Chennai Super Kings Squad - Auction Tracker IPL 2026 - Cricbuzz",
+    "published": "Sat, 19 Dec 2026 08:41:45 GMT",
+    "source": "Cricbuzz"
+   },
+   {
+    "title": "Silver Rate Today in Chennai (19 Dec 2026) - Kotak Neo",
+    "published": "Fri, 18 Dec 2026 23:38:01 GMT",
+    "source": "Kotak Neo"
+   },
+   {
+    "title": "Chennai civic body plans digital survey to track school dropouts, identify children at risk - ET Education",
+    "published": "Sat, 19 Dec 2026 06:31:21 GMT",
+    "source": "ET Education"
+   },
+   {
+    "title": "In Photos: St Thomas Mount Festival In Chennai - ETV Bharat",
+    "published": "Sat, 19 Dec 2026 06:30:55 GMT",
+    "source": "ETV Bharat"
+   },
+   {
+    "title": "Corporation to spread SMILE, aims to make Chennai begging-free - The New Indian Express",
+    "published": "Sat, 19 Dec 2026 03:09:46 GMT",
+    "source": "The New Indian Express"
+   },
+   {
+    "title": "Chennai - News On AIR",
+    "published": "Fri, 18 Dec 2026 20:07:05 GMT",
+    "source": "News On AIR"
+   },
+   {
+    "title": "Foreign Exchange Gains Constitute Operating Income for Transfer Pricing: ITAT Chennai - TaxGuru",
+    "published": "Sat, 19 Dec 2026 10:29:31 GMT",
+    "source": "TaxGuru"
+   }
+  ]
+ }
+}

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ParetoPilot</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/index-CnP6lcY-.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Duxqy3pm.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  
+<script>
+  // Streamlit custom-component protocol: announce readiness and report
+  // frame height so Streamlit sizes the iframe to the app content.
+  function __ppHeight() {
+    window.parent.postMessage({
+      isStreamlitMessage: true, type: "streamlit:setFrameHeight",
+      height: document.documentElement.scrollHeight,
+    }, "*");
+  }
+  window.parent.postMessage(
+    { isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1 }, "*");
+  window.addEventListener("load", __ppHeight);
+  if (window.ResizeObserver) new ResizeObserver(__ppHeight).observe(document.body);
+  setTimeout(__ppHeight, 400);
+  setTimeout(__ppHeight, 1200);
+</script>
+</body>
+</html>
