@@ -131,13 +131,23 @@ class ModelRegistry:
     """
 
     def __init__(self, store: Optional[ResultsStore] = None, hw_profile: Optional[dict] = None,
-                 vram_total_mb: Optional[float] = None):
+                 vram_total_mb: Optional[float] = None, persist_live: bool = False,
+                 live_path: Optional[str] = None):
         self.store = store or ResultsStore()
         self.hw = hw_profile or {}
         self.vram_total_mb = vram_total_mb
         self.models: dict[str, ModelProfile] = {}
         self.task_descriptions: dict[str, str] = {}
         self._lock = threading.RLock()
+        # Live outcomes (chat/code/summarize runs) are recorded in memory by
+        # default and lost on restart — which silently degrades routing
+        # (e.g. all general tasks tie at the prior and the smallest model
+        # wins). The API server opts in to persistence: every live outcome
+        # is appended to a JSONL sidecar and replayed after the benchmark
+        # DB on load/reload, so learned per-task stats survive restarts.
+        self._persist_live = persist_live
+        self._live_path = pathlib.Path(live_path) if live_path else (
+            pathlib.Path(__file__).resolve().parent.parent / "results" / "live_runs.jsonl")
         self._load_from_db()
 
     def _load_from_db(self):
@@ -165,9 +175,45 @@ class ModelRegistry:
             for row in rows:
                 task, model = row["task"], row["model"]
                 acc = row["accuracy"] if row["accuracy"] is not None else 0.0
-                lat = row["latency_median_s"] if row["latency_median_s"] is not None else 0.0
-                self.update_from_run(task, model, acc, lat)
+                lat = row["latency_median_s"] if row["accuracy"] is not None else 0.0
+                # Private path: replaying history must not re-persist it.
+                self._update_stats(task, model, acc, lat)
         except sqlite3.OperationalError:
+            pass
+        if self._persist_live:
+            self._replay_live()
+
+    def _replay_live(self):
+        try:
+            lines = self._live_path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return
+        for line in lines:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+                acc = rec.get("accuracy")
+                if acc is None:
+                    self._record_latency_locked(rec["task"], rec["model"],
+                                                 float(rec["latency_s"]))
+                else:
+                    self._update_stats(rec["task"], rec["model"],
+                                       float(acc), float(rec["latency_s"]))
+            except (ValueError, KeyError, TypeError):
+                continue
+
+    def _append_live(self, task: str, model: str, accuracy, latency: float):
+        if not self._persist_live:
+            return
+        try:
+            self._live_path.parent.mkdir(parents=True, exist_ok=True)
+            with self._live_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"task": task, "model": model,
+                                     "accuracy": accuracy,
+                                     "latency_s": latency}) + "\n")
+        except OSError:
             pass
 
     def reload_stats(self):
@@ -210,14 +256,15 @@ class ModelRegistry:
         create=False: unknown models are ignored instead of being registered
         (a bogus forced model must not pollute the registry/Models list)."""
         with self._lock:
-            self._update_stats(task, model, accuracy, latency, input_tokens, output_tokens, create=create)
+            if self._update_stats(task, model, accuracy, latency, input_tokens, output_tokens, create=create):
+                self._append_live(task, model, accuracy, latency)
 
     def _update_stats(self, task: str, model: str, accuracy: float, latency: float,
                       input_tokens: int = 0, output_tokens: int = 0, create: bool = True):
         profile = self.models.get(model)
         if profile is None:
             if not create:
-                return
+                return False
             profile = self.models.setdefault(model, ModelProfile(name=model, size_mb=500.0))
         st = profile.task_stats.get(task, TaskStats())
         st.n += 1
@@ -230,6 +277,23 @@ class ModelRegistry:
         cost = profile.cost_proxy(latency, self.vram_total_mb, input_tokens, output_tokens)
         st.cost_sum += cost
         profile.task_stats[task] = st
+        return True
+
+    def _record_latency_locked(self, task: str, model: str, latency: float, create: bool = True) -> bool:
+        """record_latency body; caller must hold self._lock. Returns False
+        when an unknown model was skipped (create=False)."""
+        profile = self.models.get(model)
+        if profile is None:
+            if not create:
+                return False
+            profile = self.models.setdefault(model, ModelProfile(name=model, size_mb=500.0))
+        st = profile.task_stats.get(task, TaskStats())
+        st.latency_sum += latency
+        st.latency_sq += latency * latency
+        st.lat_n += 1
+        st.cost_sum += profile.cost_proxy(latency, self.vram_total_mb)
+        profile.task_stats[task] = st
+        return True
 
     def record_latency(self, task: str, model: str, latency: float, create: bool = True):
         """Record latency ONLY, leaving accuracy stats untouched. Used for
@@ -237,17 +301,8 @@ class ModelRegistry:
         fake 0.5 would pin the displayed accuracy at 50% forever.
         create=False: unknown models are ignored (no phantom registrations)."""
         with self._lock:
-            profile = self.models.get(model)
-            if profile is None:
-                if not create:
-                    return
-                profile = self.models.setdefault(model, ModelProfile(name=model, size_mb=500.0))
-            st = profile.task_stats.get(task, TaskStats())
-            st.latency_sum += latency
-            st.latency_sq += latency * latency
-            st.lat_n += 1
-            st.cost_sum += profile.cost_proxy(latency, self.vram_total_mb)
-            profile.task_stats[task] = st
+            if self._record_latency_locked(task, model, latency, create=create):
+                self._append_live(task, model, None, latency)
 
     def list_models(self) -> list[str]:
         with self._lock:

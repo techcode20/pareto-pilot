@@ -88,6 +88,15 @@ class CostAwareRouter:
         "max_cost": float("inf"),
     }
 
+    # Known-good general-chat models in preference order, used only to break
+    # ties among models with no measured data for a task (see fallback sort).
+    _PREFERRED_MODELS = (
+        "qwen3-0.6b-q8-t02", "hf.co/Qwen/Qwen3-0.6B-GGUF:Q8_0",
+        "gemma3-1b-t02", "gemma3:1b",
+        "qwen3-0.6b-q4-t02", "hf.co/unsloth/Qwen3-0.6B-GGUF:Q4_K_M",
+        "gemma-strict-t02", "gemma-strict",
+    )
+
     BANDIT_EXPLORATION = 0.15
     BANDIT_ALPHA_PRIOR = 1.0
     BANDIT_BETA_PRIOR = 1.0
@@ -274,12 +283,25 @@ class CostAwareRouter:
             )
             all_cands = [(m, p, s) for m, p, s in all_cands if not self._circuit_is_open(task, m, now)]
             if all_cands:
-                # cost_mean is 0 for unmeasured models; fall back to the size-based
-                # cost proxy so a huge unmeasured model never wins by accident.
-                all_cands.sort(key=lambda x: (
-                    -x[2].acc,
-                    x[1].cost_proxy(x[2].lat_mean if x[2].n else x[1].size_mb / 100.0),
-                ))
+                # Rank by accuracy first. Among accuracy ties, measured models
+                # beat unmeasured ones; among UNMEASURED models (all at the
+                # 0.5 prior — e.g. a task with no benchmark data yet), prefer
+                # known-good chat models over the smallest model, which
+                # would otherwise win every general task by cost alone and
+                # is a poor chat model. Measured ties fall back to the
+                # size-based cost proxy so a huge model never wins by accident.
+                def _fallback_key(x):
+                    m, p, s = x
+                    pref = (self._PREFERRED_MODELS.index(m) if m in self._PREFERRED_MODELS
+                            else len(self._PREFERRED_MODELS))
+                    return (
+                        -s.acc,
+                        0 if s.n else 1,
+                        pref if not s.n else 0,
+                        p.cost_proxy(s.lat_mean if s.n else p.size_mb / 100.0),
+                    )
+
+                all_cands.sort(key=_fallback_key)
                 model, profile, st = all_cands[0]
                 cost = profile.cost_proxy(st.lat_mean)
                 return RouteDecision(

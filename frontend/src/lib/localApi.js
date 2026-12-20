@@ -48,9 +48,26 @@ async function discover() {
   throw lastErr || new Error('Ollama not reachable');
 }
 
-function pickModel(models, force) {
+function pickModel(models, force, task = null, reg = null) {
   if (force) {
     return models.find((m) => m.clean === force || m.name === force) || { name: force, clean: force, size: 0 };
+  }
+  // Task-aware pick (mirrors the backend router): among installed models
+  // with measured stats for THIS task, take the most accurate (fastest on
+  // ties). E.g. invoice extraction picks the measured extraction leader,
+  // general chat falls through to the preference order below.
+  if (task && reg) {
+    const rank = (name) => { const i = PREF.indexOf(name); return i >= 0 ? i : 99; };
+    const measured = models
+      .filter((m) => !m.clean.toLowerCase().includes('embed'))
+      .map((m) => ({ m, st: reg[m.clean] && reg[m.clean].task_stats ? reg[m.clean].task_stats[task] : null }))
+      .filter((x) => x.st && x.st.n > 0);
+    if (measured.length) {
+      measured.sort((a, b) => (b.st.acc - a.st.acc)
+        || ((a.st.lat_mean || 0) - (b.st.lat_mean || 0))
+        || (rank(a.m.clean) - rank(b.m.clean)));
+      return measured[0].m;
+    }
   }
   for (const p of PREF) {
     const hit = models.find((m) => m.clean === p);
@@ -295,15 +312,16 @@ async function runLocal(payload, hooks = {}) {
         && !/(explain|summar|write|translate|calculate)/i.test(prompt));
   const isTicket = taskSel === 'ticket_urgency';
   const calc = (isInvoice || isTicket) ? null : tryCalculator(prompt);
+  const task = isInvoice ? 'invoice_extraction' : isTicket ? 'ticket_urgency' : (taskSel === 'short_qa' ? 'short_qa' : 'general');
   let discovered = null;
   let picked = null;
   if (!calc) {
     discovered = await discover(); // throws if Ollama unreachable
-    picked = pickModel(discovered.models, payload.force_model);
+    const reg = await buildRegistry(discovered.models).catch(() => null);
+    picked = pickModel(discovered.models, payload.force_model, task, reg);
     if (!picked) throw new Error('No models installed in Ollama (run: ollama pull llama3.2:3b)');
   }
   const modelName = picked ? picked.clean : 'calculator';
-  const task = isInvoice ? 'invoice_extraction' : isTicket ? 'ticket_urgency' : (taskSel === 'short_qa' ? 'short_qa' : 'general');
   const measuredRuns = localStatsFor(modelName, task).n;
   const decision = {
     model: modelName, task_category: task, complexity_score: 0.4,

@@ -695,6 +695,43 @@ def test_strip_narration_preamble():
     assert _strip_narration_preamble("Answer text. </think> More text.") == "Answer text.  More text."
 
 
+def test_live_outcomes_persist_across_registry_restart(tmp_path):
+    """Live chat outcomes survive a restart when persist_live is on (the API
+    server), so per-task routing stats don't reset to priors every restart."""
+    from pp.store import ResultsStore
+
+    db = str(tmp_path / "r.sqlite")
+    live = str(tmp_path / "live_runs.jsonl")
+    reg = ModelRegistry(store=ResultsStore(db), persist_live=True, live_path=live)
+    reg.update_from_run("general", "some-model", 0.9, 2.0)
+    reg.record_latency("general", "some-model", 3.0)
+
+    reg2 = ModelRegistry(store=ResultsStore(db), persist_live=True, live_path=live)
+    st = reg2.get_profile("some-model").stats_for("general")
+    assert st.n == 1
+    assert st.lat_n == 2
+
+    # Without persist_live (tests/scripts), nothing is written or replayed.
+    reg3 = ModelRegistry(store=ResultsStore(db))
+    prof3 = reg3.get_profile("some-model")
+    assert prof3 is None or prof3.stats_for("general").n == 0
+
+
+def test_router_unmeasured_general_fallback_prefers_known_chat_model(tmp_path):
+    """With no measured data for a task, the fallback must not always pick
+    the smallest model (270m) for every general task."""
+    from pp.store import ResultsStore
+
+    registry = ModelRegistry(store=ResultsStore(str(tmp_path / "r.sqlite")))
+    registry.register_model("gemma3-270m-t02", size_mb=292, vram_mb=0)
+    registry.register_model("qwen3-0.6b-q8-t02", size_mb=639, vram_mb=0)
+    router = CostAwareRouter(registry, rng_seed=1)
+    decision = router.route("Explain photosynthesis in 2 lines.",
+                            min_accuracy=0.9, max_latency_s=10)
+    assert decision.model == "qwen3-0.6b-q8-t02"
+    assert decision.fallback
+
+
 def test_routing_pipeline_extraction_uses_few_shot():
     """Serving extraction uses 3 similar train examples (measured 75% -> 90%
     on val vs 0-shot): system + 3 shot pairs + user = 8 messages."""

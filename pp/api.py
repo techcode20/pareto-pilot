@@ -92,11 +92,14 @@ def _user_id_for_key(api_key: str | None) -> str:
     return hashlib.sha256(api_key.encode()).hexdigest()[:16]
 
 
-def _make_pipeline(runner, audit_log_path=None):
+def _make_pipeline(runner, audit_log_path=None, live_path=None):
     """Build (registry, router, pipeline) for one runner: registry synced
     from *this machine's* Ollama models + benchmark DB stats, task
-    descriptions registered for cross-task transfer."""
-    registry = ModelRegistry(vram_total_mb=settings.VRAM_TOTAL_MB)
+    descriptions registered for cross-task transfer. Live outcomes are
+    persisted (results/live_runs.jsonl, or the per-user path) so learned
+    per-task routing stats survive server restarts."""
+    registry = ModelRegistry(vram_total_mb=settings.VRAM_TOTAL_MB,
+                             persist_live=True, live_path=live_path)
     try:
         added = registry.sync_from_ollama(runner.list_models())
         logger.info("Synced %d locally installed Ollama models (%d new)", len(registry.list_models()), len(added))
@@ -153,7 +156,8 @@ def _user_context(api_key: str | None):
                 num_ctx=settings.OLLAMA_NUM_CTX,
                 max_new_tokens=settings.OLLAMA_MAX_NEW_TOKENS,
             )
-            registry, router, pipeline = _make_pipeline(runner)
+            registry, router, pipeline = _make_pipeline(
+                runner, live_path=str(Path(cache_path).parent / "live_runs.jsonl"))
             ctx = (pipeline, registry, router, runner)
             app_state.user_pipelines[uid] = ctx
         return ctx
