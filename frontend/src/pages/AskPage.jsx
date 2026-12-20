@@ -123,7 +123,10 @@ export function AskPage({ registryRows, refreshRegistry }) {
       let res = null;
       try {
         res = await api.routeStream(payload, {
-          onDecision: () => { mark(1); setActiveStep(2); },
+          onDecision: (evt) => {
+            mark(1); setActiveStep(2);
+            if (evt?.decision) setData({ decision: evt.decision, result: undefined });
+          },
           onToken: (t) => setLiveAnswer((prev) => prev + t),
           onReset: () => setLiveAnswer(''),
         });
@@ -292,7 +295,8 @@ export function AskPage({ registryRows, refreshRegistry }) {
   const displayAcc = isChatTask ? faithfulness : (unmeasured ? null : confidence);
   const accLabel = isChatTask
     ? (faithfulness == null ? 'accuracy (unmeasured)'
-       : (result?.quality_kind === 'code' ? 'code quality' : 'faithfulness'))
+       : (result?.quality_kind === 'code' ? 'code quality'
+          : result?.quality_kind === 'tool' ? 'tool exact' : 'faithfulness'))
     : (unmeasured ? 'accuracy (unmeasured)' : 'accuracy');
 
   return (
@@ -314,7 +318,7 @@ export function AskPage({ registryRows, refreshRegistry }) {
               onChange={(e) => setInput(e.target.value)}
               rows={4}
               spellCheck={false}
-              placeholder="Ask anything — a question, writing or code help, a summary… or paste an invoice or ticket."
+              placeholder="Ask anything — paste an invoice/ticket, ask to calculate, run code, search your files, or summarize a PDF/Word file by name."
               className="mt-2 w-full resize-none bg-transparent font-mono text-[15px] leading-[1.65] text-slate-900 outline-none placeholder:text-slate-400"
             />
           </div>
@@ -402,6 +406,14 @@ export function AskPage({ registryRows, refreshRegistry }) {
                 </span>
               )}
             </div>
+            {result?.tools_used?.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-slate-400">Tools used:</span>
+                {result.tools_used.map((t) => (
+                  <span key={t} className="badge bg-brand-soft text-brand">{t}</span>
+                ))}
+              </div>
+            )}
             <div className="mt-3">
               {phase === 'running' && liveAnswer ? (
                 <p className="whitespace-pre-wrap break-words py-2 text-[15px] leading-relaxed text-slate-800">

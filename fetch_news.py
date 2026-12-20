@@ -23,28 +23,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 
 def fetch_rss(query: str, limit: int) -> list[dict]:
-    # Google News RSS search feed: no API key needed, supports when:1d etc.
-    q = urllib.parse.quote_plus(f"{query} when:1d")
-    url = f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en"
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 ParetoPilot/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        raw = resp.read()
-    root = ET.fromstring(raw)
-    items = []
-    for item in root.iter("item"):
-        title = (item.findtext("title") or "").strip()
-        if not title:
-            continue
-        source_el = item.find("source")
-        items.append({
-            "title": title,
-            "link": (item.findtext("link") or "").strip(),
-            "published": (item.findtext("pubDate") or "").strip(),
-            "source": (source_el.text or "").strip() if source_el is not None else "",
-        })
-        if len(items) >= limit:
-            break
-    return items
+    # Shared implementation in pp.news (also used by the web-search tool).
+    from pp.news import fetch_headlines
+    return fetch_headlines(query, limit)["items"]
 
 
 def main():

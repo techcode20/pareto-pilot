@@ -68,6 +68,10 @@ class Settings:
     METRICS_PORT: int = _env_int("PARETO_METRICS_PORT", 9090)
     ENABLE_METRICS: bool = _env_bool("PARETO_ENABLE_METRICS", True)
 
+    # Tools
+    WEB_SEARCH_ENABLED: bool = _env_bool("PARETO_WEB_SEARCH", True)
+    DOCS_PATH: str = _env_path("PARETO_DOCS_PATH", "") if os.environ.get("PARETO_DOCS_PATH") else ""
+
     # Database / results (anchored to repo root — see _env_path)
     RESULTS_DB_PATH: str = _env_path("PARETO_RESULTS_DB_PATH", "results/results.sqlite")
     CACHE_DB_PATH: str = _env_path("PARETO_CACHE_DB_PATH", "results/cache.sqlite")

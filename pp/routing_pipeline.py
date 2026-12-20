@@ -25,7 +25,9 @@ from pp.router import CostAwareRouter, RouteDecision
 from pp.task_classifier import TaskClassifier, TaskClassification
 from pp.runner import OllamaRunner
 from pp.pipeline import SinglePipeline, json_schema, parse_json, normalize_invoice_fields
+from pp.settings import settings as _settings
 from pp.space import Genome, build_pipeline
+from pp.tools import run_tools
 
 from pp.summarize import (
     extract_source_text, extractive_summary, faithfulness_score, is_faithful,
@@ -35,17 +37,19 @@ from pp.summarize import is_summarize_request as _is_summarize_request
 
 _NARRATION_MARKERS = (
     "the user is", "the user wants", "the user asked", "the user wrote",
-    "let me think", "let me see", "let me check", "let me plan",
-    "let me start by", "i need to recall", "i need to check",
-    "i need to write", "okay, i need", "i should outline",
+    "let me think", "let me see", "let's see", "let me check", "let me plan",
+    "let me start by", "let me explain", "i need to recall", "i need to check",
+    "i need to write", "okay, i need", "okay, let's", "i should outline",
     "first, i should", "first, i'll", "first, let me",
 )
 
 
 def _strip_narration_preamble(text: str) -> str:
     """Drop leading self-narration paragraphs ('Okay, the user is asking
-    about X. Let me think...') that small models emit before the answer."""
-    paras = (text or "").split("\n\n")
+    about X. Let me think...') that small models emit before the answer,
+    plus any stray think tags templates leave behind."""
+    text = re.sub(r"</?think>", "", text or "")
+    paras = text.split("\n\n")
     while len(paras) > 1:
         first = paras[0].strip().lower()
         if any(m in first[:90] for m in _NARRATION_MARKERS):
@@ -543,11 +547,24 @@ class RoutingPipeline:
                     "no preamble:\n\n" + grounded_text
                 )
 
+        # Deterministic tools (calculator / python runner / file reader /
+        # file search / live web search): run detection here; calculator
+        # answers short-circuit the LLM entirely (exact by construction).
+        tools = run_tools(
+            prompt,
+            docs_path=_settings.DOCS_PATH,
+            web_enabled=_settings.WEB_SEARCH_ENABLED,
+        )
+        direct_answer = tools.direct_answer
+        if direct_answer is None and tools.context and grounded_text is None:
+            user_text += "\n\nTool results (use these facts):\n" + tools.context
+
         # Current-events questions: ground the answer in the locally saved
         # news snapshot when one exists (offline at ask time); otherwise say
         # so briefly and point at the paste/fetch options. Never invent news.
-        # (Skipped when summarising user-supplied text: that text is authoritative.)
-        if grounded_text is None and is_news_query(prompt):
+        # (Skipped when summarising user-supplied text: that text is
+        # authoritative, and when live web search already supplied headlines.)
+        if grounded_text is None and not tools.web_done and is_news_query(prompt):
             snapshot = load_snapshot(self.news_cache_path)
             if snapshot:
                 context = snapshot_context(snapshot)
@@ -641,6 +658,8 @@ class RoutingPipeline:
             "chat_options": chat_options,
             "think_arg": think_arg,
             "code_prompt": code_prompt,
+            "direct_answer": direct_answer,
+            "tools_used": tools.tools_used,
         }
 
     def _finalize_chat(self, text, prompt, prep, last_meta, last_error, t0):
@@ -677,10 +696,23 @@ class RoutingPipeline:
             "correct": bool(text),
             "accuracy": measured_accuracy,
             "quality_kind": quality_kind,
+            "tools_used": prep.get("tools_used", []),
             "speculative": False,
             "error": None if text else (last_error or "empty response"),
         }
         return pred, meta
+
+    @staticmethod
+    def _direct_result(prep, t0):
+        """Calculator short-circuit result (exact by construction)."""
+        return {"answer": prep["direct_answer"]}, {
+            "latency_s": 0.0, "tokens_per_s": 0, "output_tokens": 0,
+            "prompt_tokens": 0, "cached": False,
+            "wall_s": time.perf_counter() - t0, "correct": True,
+            "accuracy": 1.0, "quality_kind": "tool",
+            "tools_used": prep.get("tools_used", ["calculator"]),
+            "speculative": False, "error": None,
+        }
 
     def _execute_chat(self, prompt: str, decision: RouteDecision,
                       entry: AuditEntry, latency_budget_s: Optional[float] = None):
@@ -695,6 +727,8 @@ class RoutingPipeline:
         chat_options = prep["chat_options"]
         think_arg = prep["think_arg"]
         code_prompt = prep["code_prompt"]
+        if prep.get("direct_answer"):
+            return self._direct_result(prep, t0)
         text = ""
         last_meta = {}
         last_error = None
@@ -751,6 +785,7 @@ class RoutingPipeline:
             "correct": meta.get("correct"),
             "accuracy": meta.get("accuracy"),
             "quality_kind": meta.get("quality_kind"),
+            "tools_used": meta.get("tools_used", []),
             "cached": meta.get("cached", False),
             "speculative": meta.get("speculative", False),
             "error": meta.get("error"),
@@ -819,6 +854,13 @@ class RoutingPipeline:
             latency_budget_s=(max_latency_s or self.default_max_latency_s),
         )
         t0 = time.perf_counter()
+        if prep.get("direct_answer"):
+            pred, meta = self._direct_result(prep, t0)
+            yield {"type": "token", "text": pred["answer"]}
+            self._finish_outcome(effective_task, decision, entry, pred, meta)
+            yield {"type": "done", "decision": self._decision_payload(decision),
+                   "result": self._result_payload(pred, meta)}
+            return
         streamed = ""
         text = ""
         last_meta = {}

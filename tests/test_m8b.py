@@ -241,6 +241,7 @@ def test_task_classifier_instruction_is_general():
         "what is today's news in chennai",
         "Explain why the server is down and how to fix the error",
         "What is the total due on invoice INV-4821?",
+        "search my files: what fields does the invoice_extraction spec in tasks define?",
     ]:
         result = classifier.classify(prompt, known_tasks=known)
         assert result.task_category == "general", prompt
@@ -327,7 +328,14 @@ def test_routing_pipeline_news_question_uses_snapshot():
     }), encoding="utf-8")
     rp.news_cache_path = tmp
 
-    pred, decision, meta = rp.execute("What is today's news in Chennai?")
+    # Isolate from live web search: this test pins the OFFLINE snapshot path.
+    import pp.routing_pipeline as _rp_mod
+    _old_web = _rp_mod._settings.WEB_SEARCH_ENABLED
+    _rp_mod._settings.WEB_SEARCH_ENABLED = False
+    try:
+        pred, decision, meta = rp.execute("What is today's news in Chennai?")
+    finally:
+        _rp_mod._settings.WEB_SEARCH_ENABLED = _old_web
     assert decision.task_category == "general"
     assert "answer" in pred and pred["answer"]
     sent = "\n".join(content for _m, content in rp.runner.calls)
@@ -682,6 +690,9 @@ def test_strip_narration_preamble():
     assert _strip_narration_preamble("Paris is the capital.\n\nIt has 2M people.").startswith("Paris")
     # Single-paragraph answers are untouched.
     assert _strip_narration_preamble("Okay, I need to write code.") == "Okay, I need to write code."
+    # Stray think tags from template artifacts are removed anywhere.
+    assert _strip_narration_preamble("</think> The capital is Paris.") == "The capital is Paris."
+    assert _strip_narration_preamble("Answer text. </think> More text.") == "Answer text.  More text."
 
 
 def test_routing_pipeline_extraction_uses_few_shot():
@@ -734,6 +745,42 @@ def test_routing_pipeline_execute_stream_events():
     assert events[-1]["result"]["prediction"]["answer"] == "Hello"
     st = registry.get_profile(events[-1]["decision"]["model"]).stats_for("general")
     assert st.lat_n >= 1  # latency recorded; accuracy untouched (pure chat)
+
+
+def test_routing_pipeline_calculator_direct():
+    """Arithmetic prompts are answered by the calculator tool exactly,
+    without an LLM call (quality_kind=tool, accuracy 1.0)."""
+    rp = _general_chat_pipeline()
+    pred, decision, meta = rp.execute("calculate 123*45+7")
+    assert decision.task_category == "general"
+    assert "5542" in pred["answer"]
+    assert meta["quality_kind"] == "tool"
+    assert meta["accuracy"] == 1.0
+    assert meta["tools_used"] == ["calculator"]
+
+
+def test_routing_pipeline_code_block_runs_in_sandbox():
+    """A fenced code block in the prompt is executed by the sandbox tool and
+    its output injected into the LLM context."""
+    spec = load_spec(ROOT / "tasks" / "invoice.yaml")
+    examples = load_jsonl(ROOT / spec.data)
+
+    class CapRunner(FakeRunnerForRouter):
+        def chat(self, model, messages, schema=None, options=None, think=None,
+                 use_cache=True, logprobs=False, **kw):
+            self.captured = messages
+            return super().chat(model, messages, schema=schema, options=options,
+                                think=think, use_cache=use_cache, logprobs=logprobs, **kw)
+
+    runner = CapRunner(examples)
+    registry = _setup_registry_with_history()
+    rp = RoutingPipeline(runner, spec, registry=registry,
+                         classifier_model="gemma3-270m-t02")
+    pred, decision, meta = rp.execute(
+        "Run this python code:\n```python\nprint(sum(range(1, 101)))\n```")
+    assert "python" in meta["tools_used"]
+    user_content = runner.captured[-1]["content"]
+    assert "5050" in user_content  # sandbox stdout injected as context
 
 
 def test_routing_pipeline_execute_with_fake():

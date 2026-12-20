@@ -119,10 +119,13 @@ class TaskClassifier:
         'Logistics', 'draft' inside 'aircraft'. Verb stems (summar-,
         extract-) may carry suffixes (summarize, extracting)."""
         for s in signals:
+            # Leading boundary excludes letters AND underscore/digits, so
+            # "extract" inside the identifier "invoice_extraction" (preceded
+            # by "_") does not count as an extraction request.
             if s in ("summar", "extract", "summarize", "summarise"):
-                pat = r"(?<![a-z])" + re.escape(s) + r"\w*"
+                pat = r"(?<![\w])" + re.escape(s) + r"\w*"
             else:
-                pat = r"(?<![a-z])" + re.escape(s) + r"(?![a-z])"
+                pat = r"(?<![\w])" + re.escape(s) + r"(?![a-z])"
             if re.search(pat, text):
                 return True
         return False
@@ -186,7 +189,7 @@ class TaskClassifier:
 
         # 1) Explicit extraction request over an invoice-like text.
         if extraction_intent and "invoice_extraction" in known \
-                and ("invoice" in text or invoice_score >= 2):
+                and (re.search(r"\binvoice\b", text) or invoice_score >= 2):
             return result("invoice_extraction", 0.9, f"extraction_intent invoice_score={invoice_score}")
         # 2) Any do-something instruction -> general chat (ChatGPT behaviour),
         #    even when the prompt merely *mentions* invoices/tickets/errors.
@@ -230,7 +233,7 @@ class TaskClassifier:
         # invoice document in auto mode (known includes "general"): a finance
         # paragraph mentioning totals/tax/dates stays general chat.
         if task == "invoice_extraction" and "general" in known and len(known) > 1 \
-                and "invoice" not in text:
+                and not re.search(r"\binvoice\b", text):
             return result("general", 0.75, f"invoice_keyword_without_invoice_word score={best_score:.2f}")
 
         # A question *about* a topic is a chat question, not a document job,

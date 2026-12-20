@@ -395,6 +395,7 @@ async def route_prompt(request: Request, body: RouteRequest, api_key: str | None
             "correct": meta.get("correct"),
             "accuracy": meta.get("accuracy"),
             "quality_kind": meta.get("quality_kind"),
+            "tools_used": meta.get("tools_used", []),
             "cached": meta.get("cached", False),
             "speculative": meta.get("speculative", False),
             "error": meta.get("error"),
@@ -479,6 +480,7 @@ async def validate_prompt(request: Request, body: ValidateRequest, api_key: str 
             "correct": meta.get("correct"),
             "accuracy": meta.get("accuracy"),
             "quality_kind": meta.get("quality_kind"),
+            "tools_used": meta.get("tools_used", []),
             "field_accuracy": meta.get("field_accuracy"),
             "cached": meta.get("cached", False),
             "speculative": meta.get("speculative", False),
@@ -528,6 +530,7 @@ async def route_batch(request: Request, body: BatchRequest, api_key: str | None 
                     "correct": meta.get("correct"),
                     "accuracy": meta.get("accuracy"),
             "quality_kind": meta.get("quality_kind"),
+            "tools_used": meta.get("tools_used", []),
                     "error": meta.get("error"),
                 },
             })

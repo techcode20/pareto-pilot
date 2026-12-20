@@ -21,3 +21,6 @@ slowapi>=0.1.9,<1
 # Required by starlette TestClient (tests/test_api.py) — without it a fresh
 # install cannot even collect the API tests
 httpx2>=0.27
+
+# PDF text extraction for the file-reader tool (pp/tools.py)
+pypdf>=4,<7

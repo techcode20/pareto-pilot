@@ -31,8 +31,8 @@ _ABBREV = ("Rs.", "Mr.", "Mrs.", "Ms.", "Dr.", "Prof.", "Sr.", "Jr.",
 
 def _signal_pat(s: str) -> str:
     if s == "summar":
-        return r"(?<![a-z])summar\w*"
-    return r"(?<![a-z])" + re.escape(s) + r"(?![a-z])"
+        return r"(?<![\w])summar\w*"
+    return r"(?<![\w])" + re.escape(s) + r"(?![a-z])"
 
 
 def is_summarize_request(prompt: str) -> bool:
