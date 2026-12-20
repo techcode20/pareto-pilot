@@ -3,11 +3,18 @@ import requests
 
 THINK_RE = re.compile(r"<think>.*?</think>", re.S)
 
+# Uniform sampling temperature for every model. The -t02 variants bake 0.2
+# into their Modelfile, but bare models (e.g. gemma3:1b, hf.co/*:Q8_0) fall
+# back to Ollama's default 0.8 and ramble to the token cap — slow and wordy.
+# Sending 0.2 explicitly makes bare models behave like the -t02 variants;
+# callers that pass their own temperature (e.g. the prompt rewriter's 0.9
+# exploration) still win.
+DEFAULT_TEMPERATURE = 0.2
+
 class OllamaRunner:
     """Calls a local Ollama server. Responses are cached in SQLite.
     Cached entries keep the ORIGINAL latency, so cache hits never distort timing.
-    No sampling options are sent by default, so each model's Modelfile defaults
-    (e.g. temperature 0.2) apply."""
+    Temperature defaults to DEFAULT_TEMPERATURE unless the caller overrides it."""
 
     def __init__(self, host="http://localhost:11434", cache_path=None, timeout=90, num_ctx=4096, max_new_tokens=256):
         if cache_path is None:
@@ -33,7 +40,8 @@ class OllamaRunner:
     def chat(self, model, messages, schema=None, options=None, think=None, use_cache=True, logprobs=False):
         payload = {"model": model, "messages": messages, "stream": False, "keep_alive": "10m"}
         if schema: payload["format"] = schema
-        opts = {"num_ctx": self.num_ctx} if self.num_ctx else {}
+        opts = {"temperature": DEFAULT_TEMPERATURE}
+        if self.num_ctx: opts["num_ctx"] = self.num_ctx
         opts.update(options or {})
         if think is not None: payload["think"] = think
         if logprobs: payload["logprobs"] = True        # confidence signal for cascades (needs a recent Ollama)
@@ -89,7 +97,8 @@ class OllamaRunner:
         stats in the same shape chat() returns. No caching (streamed calls
         are the live chat path; chat() remains the cached path)."""
         payload = {"model": model, "messages": messages, "stream": True, "keep_alive": "10m"}
-        opts = {"num_ctx": self.num_ctx} if self.num_ctx else {}
+        opts = {"temperature": DEFAULT_TEMPERATURE}
+        if self.num_ctx: opts["num_ctx"] = self.num_ctx
         opts.update(options or {})
         if think is not None:
             payload["think"] = think

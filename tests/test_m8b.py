@@ -693,6 +693,72 @@ def test_strip_narration_preamble():
     # Stray think tags from template artifacts are removed anywhere.
     assert _strip_narration_preamble("</think> The capital is Paris.") == "The capital is Paris."
     assert _strip_narration_preamble("Answer text. </think> More text.") == "Answer text.  More text."
+    # Short polite-filler lead-ins are dropped; substantive paragraphs that
+    # merely open with a filler word are kept.
+    assert _strip_narration_preamble(
+        "Sure! Here's a quick answer:\n\nThe capital of France is Paris."
+    ) == "The capital of France is Paris."
+    assert _strip_narration_preamble(
+        "Certainly.\n\nParis is the capital of France and its largest city by population."
+    ).startswith("Paris")
+    long_filler = ("Sure, the capital of France is Paris, a city known for the "
+                   "Eiffel Tower, its museums, and centuries of history.\n\n"
+                   "It has about two million residents.")
+    assert _strip_narration_preamble(long_filler).startswith("Sure, the capital")
+
+
+def test_runner_defaults_temperature_for_bare_models(tmp_path, monkeypatch):
+    """Bare models have no baked-in temperature (Ollama default 0.8 -> ramble);
+    the runner must send 0.2 unless the caller overrides it."""
+    import pp.runner as runner_mod
+
+    captured = []
+
+    class FakeResp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": "hi"}, "load_duration": 0,
+                    "eval_count": 1, "eval_duration": 100_000_000,
+                    "prompt_eval_count": 1}
+
+    def fake_post(url, json=None, timeout=None):
+        captured.append(json)
+        return FakeResp()
+
+    monkeypatch.setattr(runner_mod.requests, "post", fake_post)
+    runner = runner_mod.OllamaRunner(cache_path=str(tmp_path / "c.sqlite"))
+    runner.chat("gemma3:1b", [{"role": "user", "content": "hi"}], use_cache=False)
+    assert captured[-1]["options"]["temperature"] == 0.2
+    runner.chat("gemma3:1b", [{"role": "user", "content": "hi"}],
+                options={"temperature": 0.9}, use_cache=False)
+    assert captured[-1]["options"]["temperature"] == 0.9
+
+
+def test_routing_pipeline_general_chat_brevity_and_temperature():
+    """General chat (any picked model) gets brevity rules + temperature 0.2
+    so default-temperature models answer directly instead of rambling."""
+    spec = load_spec(ROOT / "tasks" / "invoice.yaml")
+    examples = load_jsonl(ROOT / spec.data)
+
+    class CapturingRunner(FakeRunnerForRouter):
+        def chat(self, model, messages, schema=None, options=None, think=None,
+                 use_cache=True, logprobs=False, **kw):
+            self.captured_messages = messages
+            self.captured_options = options
+            return super().chat(model, messages, schema=schema, options=options,
+                                think=think, use_cache=use_cache, logprobs=logprobs, **kw)
+
+    runner = CapturingRunner(examples)
+    registry = _setup_registry_with_history()
+    rp = RoutingPipeline(runner, spec, registry=registry,
+                         classifier_model="gemma3-270m-t02")
+    rp.execute("What is the capital of Australia?")
+    system = runner.captured_messages[0]["content"]
+    assert "ANSWER RULES" in system
+    assert "No preamble" in system
+    assert runner.captured_options.get("temperature") == 0.2
 
 
 def test_routing_pipeline_extraction_uses_few_shot():

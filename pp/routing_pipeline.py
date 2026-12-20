@@ -43,16 +43,29 @@ _NARRATION_MARKERS = (
     "first, i should", "first, i'll", "first, let me",
 )
 
+# Polite-filler openers ('Sure! Here's a quick explanation:') that models at
+# their default temperature emit before the actual answer. Only short LEAD
+# paragraphs (<=12 words) are dropped — a substantive first paragraph that
+# merely starts with one of these words is kept intact.
+_FILLER_OPENERS = (
+    "sure", "certainly", "of course", "great question", "happy to help",
+    "here's", "here is", "absolutely", "definitely",
+)
+
 
 def _strip_narration_preamble(text: str) -> str:
     """Drop leading self-narration paragraphs ('Okay, the user is asking
-    about X. Let me think...') that small models emit before the answer,
-    plus any stray think tags templates leave behind."""
+    about X. Let me think...') and short polite-filler lead-ins ('Sure!
+    Here's...') that small models emit before the answer, plus any stray
+    think tags templates leave behind."""
     text = re.sub(r"</?think>", "", text or "")
     paras = text.split("\n\n")
     while len(paras) > 1:
         first = paras[0].strip().lower()
         if any(m in first[:90] for m in _NARRATION_MARKERS):
+            paras.pop(0)
+        elif (len(paras[0].split()) <= 12
+              and any(first.startswith(o) for o in _FILLER_OPENERS)):
             paras.pop(0)
         else:
             break
@@ -625,27 +638,46 @@ class RoutingPipeline:
                 "No feature-by-feature planning discussion before the code. "
                 "Keep any explanation after the code brief."
             )
+        # Brevity for every chat answer, whatever model was picked: bare
+        # default-temperature models otherwise add preamble/filler and burn
+        # the token budget (and wall-clock) on words that carry no answer.
+        system_text += (
+            " ANSWER RULES: Answer directly — your first line is the answer. "
+            "No preamble ('Sure', 'Certainly', 'Here is...'), no restating "
+            "the question, no closing filler ('Let me know if you need "
+            "anything else'). Give only what was asked, as briefly as the "
+            "task allows, then STOP. No extra examples, caveats or follow-up "
+            "offers unless asked."
+        )
         if "qwen" in decision.model.lower():
             user_text += "\n/no_think"
         messages = [
             {"role": "system", "content": system_text},
             {"role": "user", "content": user_text},
         ]
-        # Low temperature for source-grounded work (summaries must stay factual,
-        # not creative); other chat keeps each model's own defaults. Token cap
-        # scales with the requested latency budget so a tight budget yields a
-        # shorter, faster answer instead of silently overrunning it — except
-        # code, which needs room to actually contain the program.
+        # Uniform low temperature (0.2) for every chat task and every model:
+        # summaries must stay factual, and bare models without a baked-in
+        # temperature would otherwise default to 0.8 and ramble. (The runner
+        # enforces the same default for non-chat calls; explicit here keeps
+        # the cache key honest.) Token cap scales with the requested latency
+        # budget so a tight budget yields a shorter, faster answer instead of
+        # silently overrunning it — except code, which needs room to actually
+        # contain the program. Short QA answers are one-or-two sentences:
+        # cap them hard so a rambling model stops early instead of filling
+        # the whole budget.
         if summarize:
             chat_options = {"num_predict": 1024, "temperature": 0.2}
         elif code_prompt:
-            chat_options = {"num_predict": 1536 if (latency_budget_s or 0) > 30 else 1024}
+            chat_options = {"num_predict": 1536 if (latency_budget_s or 0) > 30 else 1024,
+                            "temperature": 0.2}
+        elif decision.task_category == "short_qa":
+            chat_options = {"num_predict": 256, "temperature": 0.2}
         elif latency_budget_s is not None and latency_budget_s <= 10:
-            chat_options = {"num_predict": 512}
+            chat_options = {"num_predict": 512, "temperature": 0.2}
         elif latency_budget_s is not None and latency_budget_s > 30:
-            chat_options = {"num_predict": 1536}
+            chat_options = {"num_predict": 1536, "temperature": 0.2}
         else:
-            chat_options = {"num_predict": 1024}
+            chat_options = {"num_predict": 1024, "temperature": 0.2}
         # Qwen3 thinking variants can burn the whole token budget on hidden
         # reasoning (the /no_think suffix is template-dependent), leaving a
         # truncated stub — disable thinking explicitly for them.
