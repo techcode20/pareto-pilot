@@ -52,7 +52,9 @@ st.markdown(
         background: #ffffff !important; border-radius: 8px !important;
     }
     input[type="checkbox"] { accent-color: #2D4BEE; }
-    [data-testid="stSelectbox"] div[data-baseweb="select"], .stButton button { font-size: 14px; }
+    [data-testid="stSelectbox"] div[data-baseweb="select"], .stButton button { font-size: 13.5px; }
+    .stButton button { white-space: normal; line-height: 1.25; }
+    [data-testid="stCheckbox"] label p { font-size: 13.5px; white-space: normal; }
     .pp-h1 { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; color: #0F172A; margin: 0; }
     .pp-sub { font-size: 17px; color: #64748B; margin-top: 4px; }
     .pp-label { font-size: 12px; font-weight: 600; letter-spacing: .08em; color: #64748B; }
@@ -117,7 +119,7 @@ BEST = MODELS[0] if MODELS else None
 # ---------------------------------------------------------------------------
 # Header (mirrors the React app)
 # ---------------------------------------------------------------------------
-hc1, hc2, hc3 = st.columns([1.2, 2.2, 1.2])
+hc1, hc2, hc3 = st.columns([1.5, 2.6, 1.2])
 with hc1:
     st.markdown(
         """
@@ -176,7 +178,11 @@ def other_options_html(exclude_model=None, min_acc=0.9, max_lat=10.0):
 # Demo extractor (deterministic, offline — mirrors the serving normalize step)
 # ---------------------------------------------------------------------------
 def demo_extract(text: str) -> dict:
-    from pp.pipeline import normalize_invoice_fields
+    try:
+        from pp.pipeline import normalize_invoice_fields
+    except Exception:
+        def normalize_invoice_fields(pred):  # cloud fallback: regex output as-is
+            return pred
 
     lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
     vendor = lines[0] if lines else ""
@@ -218,7 +224,7 @@ if TAB == "Ask":
             )
             text = st.text_area("input", value=default_text, height=110,
                                 label_visibility="collapsed")
-            c1, c2, c3, c4, c5 = st.columns([1.5, 1.7, 1.5, 1.1, 1.3])
+            c1, c2, c3, c4, c5 = st.columns([1.5, 1.9, 1.5, 1.1, 1.4])
             with c1:
                 task = st.selectbox("Task", ["Task: auto-detect", "Task: Invoice extraction",
                                              "Task: Ticket urgency", "Task: Short QA",
