@@ -222,8 +222,7 @@ calculator/summarize/code handling mirroring the backend semantics — with
 registry/news data from the committed sample snapshot
 (`frontend/public/sample.json`) and run records in `localStorage`.
 `dashboard.py` is a shim forwarding to it, so either main-file choice
-serves the same frontend. The superseded `streamlit_components/ollama_chat`
-component is kept for reference only. Known constraint: from a public
+serves the same frontend. Known constraint: from a public
 HTTPS origin, Chrome's Private Network Access rules can block
 browser→loopback calls (Ollama answers CORS but not PNA preflights — verified
 403), so on Streamlit Cloud Ask shows an error instead of fake results;
