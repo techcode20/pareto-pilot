@@ -167,6 +167,28 @@ def test_route_empty_prompt_rejected():
         assert response.status_code == 422
 
 
+def test_route_stream_endpoint():
+    """SSE endpoint emits decision/token/done JSON events."""
+    client = TestClient(api_app)
+    api_module.app_state.runner = MagicMock()
+    api_module.app_state.runner.list_models.return_value = {"gemma3-1b-t02": 1000000000}
+    api_module.app_state.pipeline = test_pipeline
+    api_module.app_state.registry = test_pipeline.registry
+    api_module.app_state.router = test_pipeline.router
+
+    with client.stream("POST", "/route/stream", json={
+            "prompt": "Invoice from Acme Inc, INV-1042, dated 2026-03-14, total $1,234.50",
+            "min_accuracy": 0.90, "max_latency_s": 30.0, "use_lower_bound": False}) as resp:
+        assert resp.status_code == 200
+        events = []
+        for line in resp.iter_lines():
+            if line.startswith("data: "):
+                events.append(json.loads(line[6:]))
+    assert events[0]["type"] == "decision"
+    assert events[-1]["type"] == "done"
+    assert events[-1]["result"]["prediction"]["vendor"] == "Acme"
+
+
 def test_route_endpoint_requires_api_key():
     """Route endpoint should reject requests without API key when configured."""
     import pp.settings as settings_module
@@ -203,6 +225,11 @@ def test_route_endpoint_with_api_key():
     api_module.app_state.registry = test_pipeline.registry
     api_module.app_state.router = test_pipeline.router
 
+    # Seed this key's isolated context with the mock pipeline (deterministic).
+    uid = api_module._user_id_for_key("test-secret-key")
+    api_module.app_state.user_pipelines[uid] = (
+        test_pipeline, test_pipeline.registry, test_pipeline.router, test_pipeline.runner)
+
     response = client.post(
         "/route",
         json={"prompt": "test prompt", "use_lower_bound": False},
@@ -210,8 +237,33 @@ def test_route_endpoint_with_api_key():
     )
     assert response.status_code == 200
 
+    api_module.app_state.user_pipelines.pop(uid, None)
     # Restore
     settings_module.settings.API_KEY = original_key
+
+
+def test_per_user_pipeline_isolation():
+    """Different API keys get isolated pipelines/stats (multi-tenancy)."""
+    p1 = setup_test_pipeline()
+    p2 = setup_test_pipeline()
+    uid1 = api_module._user_id_for_key("user-one-key")
+    uid2 = api_module._user_id_for_key("user-two-key")
+    api_module.app_state.user_pipelines[uid1] = (p1, p1.registry, p1.router, p1.runner)
+    api_module.app_state.user_pipelines[uid2] = (p2, p2.registry, p2.router, p2.runner)
+    try:
+        client = TestClient(api_app)
+        r = client.post("/route", json={
+            "prompt": "Invoice from Acme Inc, INV-1042, dated 2026-03-14, total $1,234.50",
+            "min_accuracy": 0.90, "max_latency_s": 30.0, "use_lower_bound": False,
+        }, headers={"X-API-Key": "user-one-key"})
+        assert r.status_code == 200
+        m1 = client.get("/pipeline/metrics", headers={"X-API-Key": "user-one-key"}).json()
+        m2 = client.get("/pipeline/metrics", headers={"X-API-Key": "user-two-key"}).json()
+        assert m1["decisions_total"] >= 1
+        assert m2["decisions_total"] == 0
+    finally:
+        api_module.app_state.user_pipelines.pop(uid1, None)
+        api_module.app_state.user_pipelines.pop(uid2, None)
 
 
 def test_validate_endpoint():

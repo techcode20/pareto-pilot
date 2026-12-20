@@ -21,7 +21,9 @@ class ResultsStore:
             # Anchor the default DB to the repo root, not the process cwd.
             path = str(pathlib.Path(__file__).resolve().parent.parent / "results" / "results.sqlite")
         pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path)
+        # check_same_thread=False: registry/store objects are used across
+        # request/worker threads; ModelRegistry serializes updates with its lock.
+        self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute(SCHEMA)
         self.db.execute(CAND_SCHEMA)

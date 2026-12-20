@@ -18,7 +18,10 @@ class OllamaRunner:
         self.num_ctx = num_ctx          # small context window = far less KV-cache memory
         self.endpoints = set()          # audit log: every URL actually contacted
         pathlib.Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(cache_path)
+        # check_same_thread=False: pipelines are created on request threads but
+        # executed on worker/streaming threads; all cache access below is
+        # serialized by self._lock.
+        self.db = sqlite3.connect(cache_path, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, response TEXT)")
         self.db.commit()
         self._lock = threading.RLock()  # guard SQLite cache for concurrent access
@@ -77,6 +80,78 @@ class OllamaRunner:
             self.db.execute("INSERT OR REPLACE INTO cache VALUES (?,?)", (key, json.dumps(res)))
             self.db.commit()
         return res
+
+    def chat_stream(self, model, messages, options=None, think=None, on_meta=None):
+        """Yield visible text deltas as Ollama generates them.
+
+        <think> blocks are stripped incrementally (tags may split across
+        chunks). on_meta(meta) is called once at the end with latency/token
+        stats in the same shape chat() returns. No caching (streamed calls
+        are the live chat path; chat() remains the cached path)."""
+        payload = {"model": model, "messages": messages, "stream": True, "keep_alive": "10m"}
+        opts = {"num_ctx": self.num_ctx} if self.num_ctx else {}
+        opts.update(options or {})
+        if think is not None:
+            payload["think"] = think
+        payload["options"] = {"num_predict": self.max_new_tokens, **opts}
+        url = f"{self.host}/api/chat"
+        self.endpoints.add(url)
+        t0 = time.perf_counter()
+        load_s = 0.0
+        out_tok = 0
+        prompt_tok = 0
+        in_think = False
+
+        def _visible(delta: str) -> str:
+            nonlocal in_think
+            out = ""
+            while delta:
+                if in_think:
+                    end = delta.find("</think>")
+                    if end == -1:
+                        return out
+                    delta = delta[end + len("</think>"):]
+                    in_think = False
+                elif "<think>" in delta:
+                    idx = delta.find("<think>")
+                    out += delta[:idx]
+                    delta = delta[idx + len("<think>"):]
+                    in_think = True
+                else:
+                    out += delta
+                    delta = ""
+            return out
+
+        with requests.post(url, json=payload, timeout=self.timeout, stream=True) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                try:
+                    j = json.loads(line)
+                except Exception:
+                    continue
+                if j.get("load_duration"):
+                    load_s = j["load_duration"] / 1e9
+                if j.get("done"):
+                    out_tok = j.get("eval_count", 0) or 0
+                    prompt_tok = j.get("prompt_eval_count", 0) or 0
+                delta = _visible(j.get("message", {}).get("content", "") or "")
+                if delta:
+                    yield delta
+        wall = time.perf_counter() - t0
+        eval_s = 0.0
+        meta = {
+            "text": "",  # caller accumulates deltas
+            "latency_s": max(wall - load_s, 0.0),
+            "load_s": load_s,
+            "prompt_tokens": prompt_tok,
+            "output_tokens": out_tok,
+            "tokens_per_s": (out_tok / eval_s) if eval_s > 0.05 else 0.0,
+            "cached": False,
+        }
+        if on_meta is not None:
+            on_meta(meta)
 
     def warmup(self, model):
         """Load the model into memory so the first timed call is not a cold start."""

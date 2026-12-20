@@ -80,6 +80,7 @@ export function AskPage({ registryRows, refreshRegistry }) {
   const [data, setData] = useState(null); // { decision, result }
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [liveAnswer, setLiveAnswer] = useState('');
 
   const timers = useRef([]);
   const hasRun = useRef(false);
@@ -92,6 +93,7 @@ export function AskPage({ registryRows, refreshRegistry }) {
     clearTimers();
     setError('');
     setCopied(false);
+    setLiveAnswer('');
     setPhase('running');
     setActiveStep(0);
     setStepTimes([null, null, null, null]);
@@ -117,7 +119,16 @@ export function AskPage({ registryRows, refreshRegistry }) {
         ...(task !== 'auto' ? { task } : {}),
         ...(forceModel ? { force_model: forceModel } : {}),
       };
-      const res = await api.route(payload);
+      // Stream tokens live when available; fall back to buffered /route.
+      let res = null;
+      try {
+        res = await api.routeStream(payload, {
+          onDecision: () => { mark(1); setActiveStep(2); },
+          onToken: (t) => setLiveAnswer((prev) => prev + t),
+          onReset: () => setLiveAnswer(''),
+        });
+      } catch { res = null; }
+      if (!res) res = await api.route(payload);
       clearInterval(ticker);
       clearTimers();
       const wall = (performance.now() - t0) / 1000;
@@ -392,7 +403,11 @@ export function AskPage({ registryRows, refreshRegistry }) {
               )}
             </div>
             <div className="mt-3">
-              {answerText !== null ? (
+              {phase === 'running' && liveAnswer ? (
+                <p className="whitespace-pre-wrap break-words py-2 text-[15px] leading-relaxed text-slate-800">
+                  {liveAnswer}<span className="animate-pulse text-brand">▌</span>
+                </p>
+              ) : answerText !== null ? (
                 <p className="whitespace-pre-wrap break-words py-2 text-[15px] leading-relaxed text-slate-800">
                   {answerText || <span className="text-slate-400">The model returned no text.</span>}
                 </p>

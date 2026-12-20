@@ -12,8 +12,10 @@ Endpoints:
   POST  /route/batch    - Route + execute multiple prompts
 """
 import asyncio
+import hashlib
 import json
 import logging
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -21,7 +23,7 @@ from typing import Any
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security.api_key import APIKeyHeader
@@ -34,6 +36,7 @@ from slowapi.util import get_remote_address
 from pp.model_registry import ModelRegistry, clean_model_name
 from pp.router import CostAwareRouter, RouteDecision
 from pp.routing_pipeline import RoutingPipeline
+from pp.runner import OllamaRunner
 from pp.settings import settings
 from pp.task_classifier import TaskClassifier
 
@@ -50,12 +53,16 @@ limiter = Limiter(key_func=get_remote_address)
 api_key_header = APIKeyHeader(name=settings.API_KEY_NAME, auto_error=False)
 
 
-async def verify_api_key(request: Request, api_key: str | None = Depends(api_key_header)):
+def _require_api_key(api_key: str | None):
     if settings.API_KEY and api_key != settings.API_KEY:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing API key",
         )
+
+
+async def verify_api_key(request: Request, api_key: str | None = Depends(api_key_header)):
+    _require_api_key(api_key)
     return api_key
 
 
@@ -67,9 +74,89 @@ class AppState:
     registry: ModelRegistry | None = None
     router: CostAwareRouter | None = None
     pipeline: RoutingPipeline | None = None
+    # Per-user contexts (multi-tenancy): user_id -> (pipeline, registry, router, runner).
+    # The default/no-key user maps to the fields above (single-user local mode).
+    user_pipelines: dict = {}
+    _users_lock = threading.Lock()
 
 
 app_state = AppState()
+
+
+def _user_id_for_key(api_key: str | None) -> str:
+    """Namespace for a request: 'local' without a key, else a stable hash of
+    the presented key. Per-user contexts get isolated registry/bandit/cache —
+    one user's prompts and learned stats never leak into another's."""
+    if not api_key:
+        return "local"
+    return hashlib.sha256(api_key.encode()).hexdigest()[:16]
+
+
+def _make_pipeline(runner, audit_log_path=None):
+    """Build (registry, router, pipeline) for one runner: registry synced
+    from *this machine's* Ollama models + benchmark DB stats, task
+    descriptions registered for cross-task transfer."""
+    registry = ModelRegistry(vram_total_mb=settings.VRAM_TOTAL_MB)
+    try:
+        added = registry.sync_from_ollama(runner.list_models())
+        logger.info("Synced %d locally installed Ollama models (%d new)", len(registry.list_models()), len(added))
+    except Exception as e:
+        logger.warning("Could not seed registry from Ollama: %s", e)
+
+    from pp.spec import load_spec
+
+    tasks_dir = Path(__file__).resolve().parent.parent / "tasks"
+    if tasks_dir.exists():
+        for spec_file in tasks_dir.glob("*.yaml"):
+            try:
+                spec = load_spec(spec_file)
+                registry.register_task_description(spec.name, spec.description)
+            except Exception as e:
+                logger.warning("Failed to load task spec %s: %s", spec_file, e)
+
+    router = CostAwareRouter(
+        registry,
+        circuit_breaker_threshold=settings.CIRCUIT_BREAKER_THRESHOLD,
+        circuit_breaker_cooldown=settings.CIRCUIT_BREAKER_COOLDOWN,
+        bandit_enabled=settings.BANDIT_ENABLED,
+    )
+    pipeline = RoutingPipeline(
+        runner,
+        load_spec(Path(__file__).resolve().parent.parent / "tasks" / "invoice.yaml"),
+        registry=registry,
+        classifier_model="gemma3-270m-t02",
+        default_min_accuracy=settings.DEFAULT_MIN_ACCURACY,
+        default_max_latency_s=settings.DEFAULT_MAX_LATENCY_S,
+        default_max_cost=settings.DEFAULT_MAX_COST,
+        enable_speculative=settings.ENABLE_SPECULATIVE,
+        speculative_confidence_threshold=settings.SPECULATIVE_CONFIDENCE_THRESHOLD,
+        audit_log_path=audit_log_path,
+        max_warm_models=settings.MAX_WARM_MODELS,
+        warmup_every_n=settings.WARMUP_EVERY_N,
+    )
+    return registry, router, pipeline
+
+
+def _user_context(api_key: str | None):
+    """(pipeline, registry, router, runner) for this API key's namespace."""
+    uid = _user_id_for_key(api_key)
+    if uid == "local":
+        return (app_state.pipeline, app_state.registry, app_state.router, app_state.runner)
+    with app_state._users_lock:
+        ctx = app_state.user_pipelines.get(uid)
+        if ctx is None:
+            cache_path = str(Path(settings.CACHE_DB_PATH).parent / "users" / uid / "cache.sqlite")
+            runner = OllamaRunner(
+                host=settings.OLLAMA_HOST,
+                cache_path=cache_path,
+                timeout=settings.OLLAMA_TIMEOUT,
+                num_ctx=settings.OLLAMA_NUM_CTX,
+                max_new_tokens=settings.OLLAMA_MAX_NEW_TOKENS,
+            )
+            registry, router, pipeline = _make_pipeline(runner)
+            ctx = (pipeline, registry, router, runner)
+            app_state.user_pipelines[uid] = ctx
+        return ctx
 
 
 @asynccontextmanager
@@ -89,58 +176,12 @@ async def lifespan(app: FastAPI):
     )
     app_state.runner = runner
 
-    # Initialize registry
-    registry = ModelRegistry(
-        vram_total_mb=settings.VRAM_TOTAL_MB,
-    )
+    # Default ("local") user context; per-API-key contexts are built lazily
+    # by _user_context with the same recipe (isolated registry/cache).
+    registry, router, pipeline = _make_pipeline(
+        runner, audit_log_path=settings.AUDIT_LOG_PATH or None)
     app_state.registry = registry
-
-    # Seed the registry with EVERY locally installed Ollama model so routing
-    # works before any benchmark runs exist (stats fill in as runs are
-    # recorded). Nothing is hard-coded: whatever `ollama list` shows becomes
-    # a candidate; benchmarking it is what earns it traffic.
-    try:
-        added = registry.sync_from_ollama(runner.list_models())
-        logger.info("Synced %d locally installed Ollama models (%d new)", len(registry.list_models()), len(added))
-    except Exception as e:
-        logger.warning("Could not seed registry from Ollama: %s", e)
-
-    # Register task descriptions for cross-task transfer learning
-    from pp.spec import load_spec
-
-    tasks_dir = Path(__file__).resolve().parent.parent / "tasks"
-    if tasks_dir.exists():
-        for spec_file in tasks_dir.glob("*.yaml"):
-            try:
-                spec = load_spec(spec_file)
-                registry.register_task_description(spec.name, spec.description)
-            except Exception as e:
-                logger.warning("Failed to load task spec %s: %s", spec_file, e)
-
-    # Initialize router
-    router = CostAwareRouter(
-        registry,
-        circuit_breaker_threshold=settings.CIRCUIT_BREAKER_THRESHOLD,
-        circuit_breaker_cooldown=settings.CIRCUIT_BREAKER_COOLDOWN,
-        bandit_enabled=settings.BANDIT_ENABLED,
-    )
     app_state.router = router
-
-    # Initialize routing pipeline
-    pipeline = RoutingPipeline(
-        runner,
-        load_spec(Path(__file__).resolve().parent.parent / "tasks" / "invoice.yaml"),  # default spec
-        registry=registry,
-        classifier_model="gemma3-270m-t02",
-        default_min_accuracy=settings.DEFAULT_MIN_ACCURACY,
-        default_max_latency_s=settings.DEFAULT_MAX_LATENCY_S,
-        default_max_cost=settings.DEFAULT_MAX_COST,
-        enable_speculative=settings.ENABLE_SPECULATIVE,
-        speculative_confidence_threshold=settings.SPECULATIVE_CONFIDENCE_THRESHOLD,
-        audit_log_path=settings.AUDIT_LOG_PATH or None,
-        max_warm_models=settings.MAX_WARM_MODELS,
-        warmup_every_n=settings.WARMUP_EVERY_N,
-    )
     app_state.pipeline = pipeline
 
     logger.info("ParetoPilot API server ready")
@@ -220,48 +261,56 @@ async def metrics():
 # Models & registry
 # ---------------------------------------------------------------------------
 @app.get("/models", tags=["models"])
-async def list_models():
-    if app_state.registry is None:
+async def list_models(api_key: str | None = Depends(api_key_header)):
+    _require_api_key(api_key)
+    _, registry, _, _ = _user_context(api_key)
+    if registry is None:
         raise HTTPException(status_code=503, detail="Registry not initialized")
-    return app_state.registry.list_models()
+    return registry.list_models()
 
 
 @app.post("/models/refresh", tags=["models"])
-async def refresh_models():
+async def refresh_models(api_key: str | None = Depends(api_key_header)):
     """Discover models currently installed in local Ollama and reload benchmark
     stats from the DB — so models pulled/benchmarked after server start show
     up without a restart. Existing per-model stats are preserved."""
-    if app_state.registry is None or app_state.runner is None:
+    _require_api_key(api_key)
+    _, registry, _, runner = _user_context(api_key)
+    if registry is None or runner is None:
         raise HTTPException(status_code=503, detail="Registry/runner not initialized")
     try:
-        ollama_models = app_state.runner.list_models()
+        ollama_models = runner.list_models()
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Ollama unreachable: {e}")
-    added = app_state.registry.sync_from_ollama(ollama_models)
-    app_state.registry.reload_stats()
+    added = registry.sync_from_ollama(ollama_models)
+    registry.reload_stats()
     return {
         "added": added,
         "ollama_models": sorted(clean_model_name(n) for n in ollama_models),
-        "models": app_state.registry.list_models(),
+        "models": registry.list_models(),
     }
 
 
 @app.get("/registry", tags=["models"])
-async def registry_export():
-    if app_state.registry is None:
+async def registry_export(api_key: str | None = Depends(api_key_header)):
+    _require_api_key(api_key)
+    _, registry, _, _ = _user_context(api_key)
+    if registry is None:
         raise HTTPException(status_code=503, detail="Registry not initialized")
-    return app_state.registry.all_stats()
+    return registry.all_stats()
 
 
 @app.get("/circuit-breaker", tags=["observability"])
-async def circuit_breaker_state(task: str | None = None):
-    if app_state.router is None:
+async def circuit_breaker_state(task: str | None = None, api_key: str | None = Depends(api_key_header)):
+    _require_api_key(api_key)
+    _, _, router, _ = _user_context(api_key)
+    if router is None:
         raise HTTPException(status_code=503, detail="Router not initialized")
     if task:
-        return app_state.router.circuit_state(task)
+        return router.circuit_state(task)
     # Return all tasks
     return {
-        task_name: app_state.router.circuit_state(task_name)
+        task_name: router.circuit_state(task_name)
         for task_name in ["invoice_extraction", "ticket_urgency", "short_qa", "general"]
     }
 
@@ -304,10 +353,10 @@ class BatchRequest(BaseModel):
 # ---------------------------------------------------------------------------
 @app.post("/route", tags=["routing"], response_model=RouteResponse)
 @limiter.limit(settings.RATE_LIMIT)
-async def route_prompt(request: Request, body: RouteRequest, _=Depends(verify_api_key)):
+async def route_prompt(request: Request, body: RouteRequest, api_key: str | None = Depends(verify_api_key)):
     if not body.prompt or not body.prompt.strip():
         raise HTTPException(status_code=422, detail="prompt must not be empty")
-    pipeline = app_state.pipeline
+    pipeline = _user_context(api_key)[0]
     if pipeline is None:
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
 
@@ -353,12 +402,44 @@ async def route_prompt(request: Request, body: RouteRequest, _=Depends(verify_ap
     }
 
 
-@app.post("/validate", tags=["routing"], response_model=RouteResponse)
+@app.post("/route/stream", tags=["routing"])
 @limiter.limit(settings.RATE_LIMIT)
-async def validate_prompt(request: Request, body: ValidateRequest, _=Depends(verify_api_key)):
+async def route_stream(request: Request, body: RouteRequest, api_key: str | None = Depends(verify_api_key)):
+    """SSE token streaming for chat tasks: decision -> token* -> done events.
+    Extraction tasks emit decision+done (single structured call)."""
     if not body.prompt or not body.prompt.strip():
         raise HTTPException(status_code=422, detail="prompt must not be empty")
-    pipeline = app_state.pipeline
+    pipeline = _user_context(api_key)[0]
+    if pipeline is None:
+        raise HTTPException(status_code=503, detail="Pipeline not initialized")
+
+    def gen():
+        try:
+            for event in pipeline.execute_stream(
+                    body.prompt,
+                    min_accuracy=body.min_accuracy,
+                    max_latency_s=body.max_latency_s,
+                    max_cost=body.max_cost,
+                    force_model=body.force_model,
+                    use_lower_bound=body.use_lower_bound,
+                    task_override=body.task):
+                yield f"data: {json.dumps(event)}\n\n"
+        except Exception as e:
+            logger.exception("Streaming route failed")
+            yield f"data: {json.dumps({'type': 'error', 'detail': str(e)})}\n\n"
+
+    return StreamingResponse(
+        gen(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/validate", tags=["routing"], response_model=RouteResponse)
+@limiter.limit(settings.RATE_LIMIT)
+async def validate_prompt(request: Request, body: ValidateRequest, api_key: str | None = Depends(verify_api_key)):
+    if not body.prompt or not body.prompt.strip():
+        raise HTTPException(status_code=422, detail="prompt must not be empty")
+    pipeline = _user_context(api_key)[0]
     if pipeline is None:
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
 
@@ -408,8 +489,8 @@ async def validate_prompt(request: Request, body: ValidateRequest, _=Depends(ver
 
 @app.post("/route/batch", tags=["routing"])
 @limiter.limit(settings.RATE_LIMIT)
-async def route_batch(request: Request, body: BatchRequest, _=Depends(verify_api_key)):
-    pipeline = app_state.pipeline
+async def route_batch(request: Request, body: BatchRequest, api_key: str | None = Depends(verify_api_key)):
+    pipeline = _user_context(api_key)[0]
     if pipeline is None:
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
 
@@ -464,18 +545,22 @@ async def route_batch(request: Request, body: BatchRequest, _=Depends(verify_api
 # Pipeline metrics
 # ---------------------------------------------------------------------------
 @app.get("/pipeline/metrics", tags=["observability"])
-async def pipeline_metrics():
-    if app_state.pipeline is None:
+async def pipeline_metrics(api_key: str | None = Depends(api_key_header)):
+    _require_api_key(api_key)
+    pipeline = _user_context(api_key)[0]
+    if pipeline is None:
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
-    return app_state.pipeline.metrics_summary()
+    return pipeline.metrics_summary()
 
 
 @app.get("/pipeline/prometheus", tags=["observability"])
-async def pipeline_prometheus():
-    if app_state.pipeline is None:
+async def pipeline_prometheus(api_key: str | None = Depends(api_key_header)):
+    _require_api_key(api_key)
+    pipeline = _user_context(api_key)[0]
+    if pipeline is None:
         raise HTTPException(status_code=503, detail="Pipeline not initialized")
     return PlainTextResponse(
-        content=app_state.pipeline.export_metrics_prometheus(),
+        content=pipeline.export_metrics_prometheus(),
         media_type=CONTENT_TYPE_LATEST,
     )
 

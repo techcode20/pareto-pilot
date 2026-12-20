@@ -708,6 +708,34 @@ def test_routing_pipeline_extraction_uses_few_shot():
     assert runner.captured[1]["role"] == "user"  # first few-shot example
 
 
+def test_routing_pipeline_execute_stream_events():
+    """execute_stream yields decision -> token(s) -> done and records the
+    outcome exactly once (latency-only for pure chat)."""
+    spec = load_spec(ROOT / "tasks" / "invoice.yaml")
+    examples = load_jsonl(ROOT / spec.data)
+
+    class StreamRunner(FakeRunnerForRouter):
+        def chat_stream(self, model, messages, options=None, think=None, on_meta=None):
+            yield "Hel"
+            yield "lo"
+            if on_meta:
+                on_meta({"latency_s": 0.5, "tokens_per_s": 10.0, "output_tokens": 2,
+                         "prompt_tokens": 5, "cached": False})
+
+    runner = StreamRunner(examples)
+    registry = _setup_registry_with_history()
+    rp = RoutingPipeline(runner, spec, registry=registry,
+                         classifier_model="gemma3-270m-t02")
+    events = list(rp.execute_stream("What is the capital of France?"))
+    assert events[0]["type"] == "decision"
+    assert events[-1]["type"] == "done"
+    tokens = "".join(e["text"] for e in events if e["type"] == "token")
+    assert tokens == "Hello"
+    assert events[-1]["result"]["prediction"]["answer"] == "Hello"
+    st = registry.get_profile(events[-1]["decision"]["model"]).stats_for("general")
+    assert st.lat_n >= 1  # latency recorded; accuracy untouched (pure chat)
+
+
 def test_routing_pipeline_execute_with_fake():
     spec = load_spec(ROOT / "tasks" / "invoice.yaml")
     examples = load_jsonl(ROOT / spec.data)

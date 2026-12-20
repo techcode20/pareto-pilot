@@ -177,7 +177,7 @@ class ModelRegistry:
         with self._lock:
             for profile in self.models.values():
                 profile.task_stats = {}
-        self._load_stats()
+            self._load_stats()
 
     def sync_from_ollama(self, models: dict[str, float]) -> list[str]:
         """Register every locally installed Ollama model ({name: size_bytes}).

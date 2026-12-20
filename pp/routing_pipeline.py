@@ -398,6 +398,50 @@ class RoutingPipeline:
             return min(profiles, key=lambda p: p.size_mb).name
         return None
 
+    def _finish_outcome(self, effective_task, decision, entry, pred, meta):
+        """Shared outcome recording for execute() and execute_stream():
+        metrics, registry/bandit/circuit updates, audit entry. Exactly once."""
+        with self._metrics_lock:
+            cost_saved = max(0.0, decision.estimated_cost - meta.get("latency_s", 0) * 100)
+            self.metrics.record_decision(
+                decision.model, effective_task,
+                decision.exploration, decision.fallback,
+                meta["latency_s"], cost_saved,
+            )
+
+        # Single source of truth: router.record_outcome() handles registry,
+        # bandit, and circuit breaker updates. Do NOT call registry directly.
+        correct = meta.get("correct")
+        failed = meta.get("error") is not None
+        # Record MEASURED accuracy when the executor provides one (summarisation
+        # faithfulness; extraction field correctness), so router stats reflect
+        # quality. Pure open-ended chat has no accuracy ground truth (None):
+        # record latency only - never a fake 0.5 that pins stats at 50%.
+        measured_accuracy = meta.get("accuracy")
+        if measured_accuracy is None:
+            self.router.record_latency_outcome(
+                effective_task, decision.model,
+                latency=meta["latency_s"],
+                success=correct if correct is not None else False,
+                failed=failed,
+            )
+        else:
+            self.router.record_outcome(
+                effective_task, decision.model,
+                accuracy=measured_accuracy,
+                latency=meta["latency_s"],
+                success=correct if correct is not None else False,
+                failed=failed,
+            )
+
+        entry.actual_latency_s = meta["latency_s"]
+        entry.actual_accuracy = meta.get("accuracy")
+        entry.correct = meta.get("correct")
+        entry.speculative = meta.get("speculative", False)
+        entry.error = meta.get("error")
+        self._write_audit(entry)
+        return pred, decision, meta
+
     def execute(self, prompt: str, min_accuracy: Optional[float] = None,
                 max_latency_s: Optional[float] = None, max_cost: Optional[float] = None,
                 force_model: Optional[str] = None,
@@ -465,61 +509,17 @@ class RoutingPipeline:
         else:
             pred, meta = self._execute_single(prompt, decision, entry, spec)
 
-        with self._metrics_lock:
-            cost_saved = max(0.0, decision.estimated_cost - meta.get("latency_s", 0) * 100)
-            self.metrics.record_decision(
-                decision.model, effective_task,
-                decision.exploration, decision.fallback,
-                meta["latency_s"], cost_saved,
-            )
+        return self._finish_outcome(effective_task, decision, entry, pred, meta)
 
-        # Single source of truth: router.record_outcome() handles registry,
-        # bandit, and circuit breaker updates. Do NOT call registry directly.
-        correct = meta.get("correct")
-        failed = meta.get("error") is not None
-        # Record MEASURED accuracy when the executor provides one (summarisation
-        # faithfulness; extraction field correctness), so router stats reflect
-        # quality. Pure open-ended chat has no accuracy ground truth (None):
-        # record latency only — never a fake 0.5 that pins stats at 50%.
-        measured_accuracy = meta.get("accuracy")
-        if measured_accuracy is None:
-            self.router.record_latency_outcome(
-                effective_task, decision.model,
-                latency=meta["latency_s"],
-                success=correct if correct is not None else False,
-                failed=failed,
-            )
-        else:
-            self.router.record_outcome(
-                effective_task, decision.model,
-                accuracy=measured_accuracy,
-                latency=meta["latency_s"],
-                success=correct if correct is not None else False,
-                failed=failed,
-            )
-
-        entry.actual_latency_s = meta["latency_s"]
-        entry.actual_accuracy = meta.get("accuracy")
-        entry.correct = meta.get("correct")
-        entry.speculative = meta.get("speculative", False)
-        entry.error = meta.get("error")
-        self._write_audit(entry)
-
-        return pred, decision, meta
-
-    def _execute_chat(self, prompt: str, decision: RouteDecision,
-                      entry: AuditEntry, latency_budget_s: Optional[float] = None):
-        """Plain conversational answer for tasks with no extraction spec
-        (general questions, short QA). Behaves like a normal chat LLM: do
-        whatever the user asked — answer, explain, write, edit, summarise,
-        translate, code, calculate. Returns {"answer": <text>} as the
-        prediction so the API/frontend shape stays uniform."""
-        t0 = time.perf_counter()
+    def _prepare_chat(self, prompt: str, decision: RouteDecision,
+                      latency_budget_s: Optional[float] = None):
+        """Build messages/options for chat execution (shared by the buffered
+        _execute_chat and the streaming execute_stream)."""
         user_text = prompt
 
-        # Grounded summarisation: select the key sentences from the user's own
+        # Grounded summarisation: select key sentences from the user's own
         # text first (verbatim, always faithful), then let the LLM compress
-        # ONLY those sentences. The result is verified below; on failure the
+        # ONLY those sentences. Verified after generation; on failure the
         # verbatim extractive summary is returned instead.
         summarize = _is_summarize_request(prompt)
         grounded_text = None
@@ -598,12 +598,6 @@ class RoutingPipeline:
                 "the requested length/format (lines, words, bullet points); if "
                 "none is given, aim for about a quarter of the original length."
             )
-        if "qwen" in decision.model.lower():
-            user_text += "\n/no_think"
-        messages = [
-            {"role": "system", "content": system_text},
-            {"role": "user", "content": user_text},
-        ]
         code_prompt = is_code_request(prompt) and not source_for_score
         if code_prompt:
             # Small models burn the token budget on planning prose before any
@@ -614,7 +608,12 @@ class RoutingPipeline:
                 "No feature-by-feature planning discussion before the code. "
                 "Keep any explanation after the code brief."
             )
-            messages[0] = {"role": "system", "content": system_text}
+        if "qwen" in decision.model.lower():
+            user_text += "\n/no_think"
+        messages = [
+            {"role": "system", "content": system_text},
+            {"role": "user", "content": user_text},
+        ]
         # Low temperature for source-grounded work (summaries must stay factual,
         # not creative); other chat keeps each model's own defaults. Token cap
         # scales with the requested latency budget so a tight budget yields a
@@ -630,14 +629,75 @@ class RoutingPipeline:
             chat_options = {"num_predict": 1536}
         else:
             chat_options = {"num_predict": 1024}
-        text = ""
-        last_meta = {}
-        last_error = None
         # Qwen3 thinking variants can burn the whole token budget on hidden
         # reasoning (the /no_think suffix is template-dependent), leaving a
         # truncated stub — disable thinking explicitly for them.
         think_arg = False if "qwen" in decision.model.lower() else None
-        code_prompt = is_code_request(prompt) and not source_for_score
+        return {
+            "messages": messages,
+            "summarize": summarize,
+            "grounded_text": grounded_text,
+            "source_for_score": source_for_score,
+            "chat_options": chat_options,
+            "think_arg": think_arg,
+            "code_prompt": code_prompt,
+        }
+
+    def _finalize_chat(self, text, prompt, prep, last_meta, last_error, t0):
+        """Shared chat tail: strip narration, grounded faithfulness gate,
+        measured accuracy. Returns (pred, meta) in the _execute_chat shape."""
+        text = _strip_narration_preamble(text or "")
+        grounded_text = prep["grounded_text"]
+        source_for_score = prep["source_for_score"]
+        if grounded_text and not is_faithful(text, grounded_text):
+            text = grounded_text
+            last_error = None
+            source_for_score = grounded_text
+
+        quality_kind = None
+        if source_for_score:
+            measured_accuracy = faithfulness_score(text, source_for_score)
+            quality_kind = "faithfulness"
+        elif text and is_code_request(prompt):
+            measured_accuracy = code_quality_score(text, prompt)
+            quality_kind = "code"
+        elif text:
+            measured_accuracy = None
+        else:
+            measured_accuracy = 0.0
+
+        pred = {"answer": text}
+        meta = {
+            "latency_s": last_meta.get("latency_s", time.perf_counter() - t0),
+            "tokens_per_s": last_meta.get("tokens_per_s", 0),
+            "output_tokens": last_meta.get("output_tokens", 0),
+            "prompt_tokens": last_meta.get("prompt_tokens", 0),
+            "cached": last_meta.get("cached", False),
+            "wall_s": time.perf_counter() - t0,
+            "correct": bool(text),
+            "accuracy": measured_accuracy,
+            "quality_kind": quality_kind,
+            "speculative": False,
+            "error": None if text else (last_error or "empty response"),
+        }
+        return pred, meta
+
+    def _execute_chat(self, prompt: str, decision: RouteDecision,
+                      entry: AuditEntry, latency_budget_s: Optional[float] = None):
+        """Plain conversational answer for tasks with no extraction spec
+        (general questions, short QA). Behaves like a normal chat LLM: do
+        whatever the user asked — answer, explain, write, edit, summarise,
+        translate, code, calculate. Returns {"answer": <text>} as the
+        prediction so the API/frontend shape stays uniform."""
+        t0 = time.perf_counter()
+        prep = self._prepare_chat(prompt, decision, latency_budget_s)
+        messages = prep["messages"]
+        chat_options = prep["chat_options"]
+        think_arg = prep["think_arg"]
+        code_prompt = prep["code_prompt"]
+        text = ""
+        last_meta = {}
+        last_error = None
         best_text, best_score, best_meta = "", -1.0, {}
         for _attempt in range(2):
             try:
@@ -665,46 +725,157 @@ class RoutingPipeline:
         if code_prompt and best_text:
             text, last_meta = best_text, best_meta
 
-        text = _strip_narration_preamble(text)
+        return self._finalize_chat(text, prompt, prep, last_meta, last_error, t0)
 
-        # Faithfulness gate: invented/dropped key figures or off-topic drift
-        # means the LLM compression failed — fall back to the verbatim
-        # extractive summary, which is correct by construction.
-        if grounded_text and not is_faithful(text, grounded_text):
-            text = grounded_text
-            last_error = None
-            source_for_score = grounded_text
-
-        # Measured accuracy for registry learning: faithfulness score against
-        # the source for summarisation; mechanical code-quality score for code
-        # generation (syntax/structure are checkable). Other open-ended chat
-        # has no accuracy ground truth -> None (latency-only recording
-        # upstream; a fake 0.5 would pin displayed accuracy at 50% forever).
-        quality_kind = None
-        if source_for_score:
-            measured_accuracy = faithfulness_score(text, source_for_score)
-            quality_kind = "faithfulness"
-        elif text and is_code_request(prompt):
-            measured_accuracy = code_quality_score(text, prompt)
-            quality_kind = "code"
-        elif text:
-            measured_accuracy = None
-        else:
-            measured_accuracy = 0.0
-
-        return {"answer": text}, {
-            "latency_s": last_meta.get("latency_s", time.perf_counter() - t0),
-            "tokens_per_s": last_meta.get("tokens_per_s", 0),
-            "output_tokens": last_meta.get("output_tokens", 0),
-            "prompt_tokens": last_meta.get("prompt_tokens", 0),
-            "cached": last_meta.get("cached", False),
-            "wall_s": time.perf_counter() - t0,
-            "correct": bool(text),
-            "accuracy": measured_accuracy,
-            "quality_kind": quality_kind,
-            "speculative": False,
-            "error": None if text else (last_error or "empty response"),
+    @staticmethod
+    def _decision_payload(d) -> dict:
+        return {
+            "model": d.model,
+            "task_category": d.task_category,
+            "complexity_score": d.complexity_score,
+            "estimated_accuracy": d.estimated_accuracy,
+            "estimated_latency": d.estimated_latency,
+            "estimated_cost": d.estimated_cost,
+            "reason": d.reason,
+            "fallback": d.fallback,
+            "exploration": d.exploration,
+            "candidates_considered": d.candidates_considered,
+            "measured_runs": getattr(d, "measured_runs", 0),
         }
+
+    @staticmethod
+    def _result_payload(pred, meta) -> dict:
+        return {
+            "prediction": pred,
+            "latency_s": meta.get("latency_s"),
+            "correct": meta.get("correct"),
+            "accuracy": meta.get("accuracy"),
+            "quality_kind": meta.get("quality_kind"),
+            "cached": meta.get("cached", False),
+            "speculative": meta.get("speculative", False),
+            "error": meta.get("error"),
+        }
+
+    def execute_stream(self, prompt: str, min_accuracy: Optional[float] = None,
+                       max_latency_s: Optional[float] = None, max_cost: Optional[float] = None,
+                       force_model: Optional[str] = None,
+                       use_lower_bound: bool = True,
+                       task_override: Optional[str] = None):
+        """Streaming version of execute(). Yields event dicts:
+        {"type": "decision", ...} first, then {"type": "token", "text": ...}
+        deltas for chat tasks (extraction tasks emit decision+done only),
+        {"type": "reset"} when a retry/fallback replaces streamed text, and
+        a final {"type": "done", "decision": ..., "result": ...}.
+        Outcome recording happens exactly once, as in execute()."""
+        decision = self.route(
+            prompt,
+            min_accuracy=min_accuracy,
+            max_latency_s=max_latency_s,
+            max_cost=max_cost,
+            force_model=force_model,
+            use_lower_bound=use_lower_bound,
+            task_override=task_override,
+        )
+        self._last_decision = decision
+        yield {"type": "decision", "decision": self._decision_payload(decision)}
+
+        effective_task = decision.task_category or self.spec.name
+        spec = self.specs.get(effective_task) if effective_task in self.EXTRACT_TASKS else None
+        self._last_classification = TaskClassification(
+            task_category=effective_task,
+            complexity_score=decision.complexity_score,
+            confidence=0.0,
+            reason="from router decision",
+        )
+        self._ensure_warm(decision.model)
+        self._maybe_warmup()
+        entry = AuditEntry(
+            timestamp=time.time(),
+            prompt_hash=str(hash(prompt))[:16],
+            task=effective_task,
+            complexity_score=decision.complexity_score,
+            selected_model=decision.model,
+            candidates_considered=decision.candidates_considered,
+            selection_reason=decision.reason,
+            exploration=decision.exploration,
+            fallback=decision.fallback,
+            estimated_accuracy=decision.estimated_accuracy,
+            estimated_latency=decision.estimated_latency,
+            estimated_cost=decision.estimated_cost,
+        )
+
+        if spec is not None:
+            if self.enable_speculative:
+                pred, meta = self._execute_speculative(prompt, decision, entry, spec)
+            else:
+                pred, meta = self._execute_single(prompt, decision, entry, spec)
+            self._finish_outcome(effective_task, decision, entry, pred, meta)
+            yield {"type": "done", "decision": self._decision_payload(decision),
+                   "result": self._result_payload(pred, meta)}
+            return
+
+        prep = self._prepare_chat(
+            prompt, decision,
+            latency_budget_s=(max_latency_s or self.default_max_latency_s),
+        )
+        t0 = time.perf_counter()
+        streamed = ""
+        text = ""
+        last_meta = {}
+        last_error = None
+        best_text, best_score, best_meta = "", -1.0, {}
+        for attempt in range(2):
+            chunks = []
+            holder = {}
+            try:
+                if hasattr(self.runner, "chat_stream"):
+                    for delta in self.runner.chat_stream(
+                            decision.model, prep["messages"],
+                            options=prep["chat_options"], think=prep["think_arg"],
+                            on_meta=holder.update):
+                        chunks.append(delta)
+                        streamed += delta
+                        yield {"type": "token", "text": delta}
+                else:
+                    r = self.runner.chat(
+                        decision.model, prep["messages"],
+                        options=prep["chat_options"], use_cache=False,
+                        think=prep["think_arg"],
+                    )
+                    holder.update(r)
+                    text_once = (r.get("text") or "").strip()
+                    if text_once:
+                        chunks.append(text_once)
+                        streamed += text_once
+                        yield {"type": "token", "text": text_once}
+            except Exception as e:
+                last_error = str(e)
+            text = "".join(chunks).strip()
+            last_meta = holder
+            last_error = None if text else (last_error or "empty response")
+            if prep["code_prompt"]:
+                sc = code_quality_score(text, prompt)
+                if sc > best_score:
+                    best_text, best_score, best_meta = text, sc, holder
+                if sc >= 0.5:
+                    break
+                if attempt == 0:
+                    yield {"type": "reset"}
+                    streamed = ""
+            elif text:
+                break
+        if prep["code_prompt"] and best_text:
+            text, last_meta = best_text, best_meta
+
+        pred, meta = self._finalize_chat(text, prompt, prep, last_meta, last_error, t0)
+        final_answer = pred["answer"]
+        if final_answer != streamed:
+            yield {"type": "reset"}
+            if final_answer:
+                yield {"type": "token", "text": final_answer}
+        self._finish_outcome(effective_task, decision, entry, pred, meta)
+        yield {"type": "done", "decision": self._decision_payload(decision),
+               "result": self._result_payload(pred, meta)}
 
     def _execute_single(self, prompt: str, decision: RouteDecision,
                         entry: AuditEntry, spec=None):
@@ -712,11 +883,14 @@ class RoutingPipeline:
 
         spec = spec or self.spec
         pool = self._shot_pool(spec)
+        # Measured on val-20 (gemma-strict-t02): 0-shot 75% -> 3-shot similar
+        # 90% -> 5-shot similar + strict template 100%. Serving uses the best
+        # measured config; fall back to 0-shot only if no train pool exists.
         g = Genome(
             model=decision.model,
-            n_shots=3 if pool else 0,
+            n_shots=5 if pool else 0,
             use_schema=True,
-            prompt="base",
+            prompt="strict" if pool else "base",
             no_think="qwen" in decision.model.lower(),
             shot_select="similar" if pool else "random",
         )
@@ -801,14 +975,15 @@ class RoutingPipeline:
             return self._execute_single(prompt, decision, entry, spec)
 
         pool = self._shot_pool(spec)
-        shots = 3 if pool else 0
+        shots = 5 if pool else 0
         sel = "similar" if pool else "random"
+        tmpl = "strict" if pool else "base"
         g_small = Genome(
-            model=small_model, n_shots=shots, use_schema=True, prompt="base",
+            model=small_model, n_shots=shots, use_schema=True, prompt=tmpl,
             no_think="qwen" in small_model.lower(), shot_select=sel,
         )
         g_big = Genome(
-            model=big_model, n_shots=shots, use_schema=True, prompt="base",
+            model=big_model, n_shots=shots, use_schema=True, prompt=tmpl,
             no_think="qwen" in big_model.lower(), shot_select=sel,
         )
         pipe_small = build_pipeline(g_small, self.runner, spec, shot_pool=pool, logprobs=True)

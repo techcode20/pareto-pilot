@@ -28,7 +28,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
-      <Header tab={tab} setTab={setTab} />
+      <Header tab={tab} setTab={setTab} onKeyChanged={() => refreshRegistry()} />
       <main className="mx-auto max-w-[1440px] px-4 pb-16 pt-8 sm:px-6 lg:px-10">
         {tab === 'ask' && <AskPage registryRows={registryRows} refreshRegistry={refreshRegistry} />}
         {tab === 'search' && <SearchPage registryRows={registryRows} />}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { KeyRound } from 'lucide-react';
 import { api } from '../lib/api';
 
 const TABS = [
@@ -19,8 +20,20 @@ function Logo() {
   );
 }
 
-export function Header({ tab, setTab }) {
+export function Header({ tab, setTab, onKeyChanged }) {
   const [online, setOnline] = useState(null); // null=checking, true/false
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [keyDraft, setKeyDraft] = useState(() => localStorage.getItem('pareto_api_key') || '');
+  const [hasKey, setHasKey] = useState(() => !!localStorage.getItem('pareto_api_key'));
+
+  const saveKey = () => {
+    const v = keyDraft.trim();
+    if (v) localStorage.setItem('pareto_api_key', v);
+    else localStorage.removeItem('pareto_api_key');
+    setHasKey(!!v);
+    setKeyOpen(false);
+    onKeyChanged?.();
+  };
 
   useEffect(() => {
     let live = true;
@@ -61,7 +74,45 @@ export function Header({ tab, setTab }) {
           ))}
         </nav>
 
-        <div className="ml-auto">
+        <div className="relative ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setKeyOpen((o) => !o)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+            title="API key for your own isolated workspace (stats, cache, routing)"
+          >
+            <KeyRound size={15} />
+            API key
+            {hasKey && <span className="h-2 w-2 rounded-full bg-emerald-500" />}
+          </button>
+          {keyOpen && (
+            <div className="card absolute right-0 top-full z-50 mt-2 w-72 p-4 shadow-lg">
+              <div className="text-sm font-semibold text-slate-800">Your API key</div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                Leave empty for local single-user mode. A key gives you an isolated
+                workspace: your own routing stats, model cache, and metrics.
+              </p>
+              <input
+                type="password"
+                value={keyDraft}
+                onChange={(e) => setKeyDraft(e.target.value)}
+                placeholder="Paste API key (optional)"
+                className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+              />
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  className="btn-outline px-3 py-1.5 text-sm"
+                  onClick={() => { setKeyDraft(''); localStorage.removeItem('pareto_api_key'); setHasKey(false); setKeyOpen(false); onKeyChanged?.(); }}
+                >
+                  Clear
+                </button>
+                <button type="button" className="btn-primary px-3 py-1.5 text-sm" onClick={saveKey}>
+                  Save
+                </button>
+              </div>
+            </div>
+          )}
           {online ? (
             <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3.5 py-1.5 text-sm font-medium text-emerald-700">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
