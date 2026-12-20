@@ -378,10 +378,7 @@ async function runLocal(payload, hooks = {}) {
     model: picked.name,
     messages: [{ role: 'system', content: system }, { role: 'user', content: userContent }],
     stream: !!hooks.stream,
-    // Temperature 0.2 only for non-t02 models (like the backend runner):
-    // -t02 variants keep their baked Modelfile temperature untouched, bare
-    // models (baked ~1.0) would otherwise ramble.
-    options: { ...(/-t0\d/i.test(picked.clean) ? {} : { temperature: 0.2 }), num_predict: summarize ? 1024 : (payload.max_latency_s && payload.max_latency_s <= 10 && !codeReq ? 512 : 1024) },
+    options: { num_predict: summarize ? 1024 : (payload.max_latency_s && payload.max_latency_s <= 10 && !codeReq ? 512 : 1024) },
   };
   if (isInvoice) {
     body.messages = [

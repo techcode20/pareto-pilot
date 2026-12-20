@@ -695,41 +695,6 @@ def test_strip_narration_preamble():
     assert _strip_narration_preamble("Answer text. </think> More text.") == "Answer text.  More text."
 
 
-def test_runner_defaults_temperature_for_bare_models(tmp_path, monkeypatch):
-    """Bare models have no baked-in temperature (Ollama default 0.8 -> ramble);
-    the runner must send 0.2 unless the caller overrides it."""
-    import pp.runner as runner_mod
-
-    captured = []
-
-    class FakeResp:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"message": {"content": "hi"}, "load_duration": 0,
-                    "eval_count": 1, "eval_duration": 100_000_000,
-                    "prompt_eval_count": 1}
-
-    def fake_post(url, json=None, timeout=None):
-        captured.append(json)
-        return FakeResp()
-
-    monkeypatch.setattr(runner_mod.requests, "post", fake_post)
-    runner = runner_mod.OllamaRunner(cache_path=str(tmp_path / "c.sqlite"))
-    # Bare model: temperature 0.2 is sent so it behaves like the -t02 variants.
-    runner.chat("gemma3:1b", [{"role": "user", "content": "hi"}], use_cache=False)
-    assert captured[-1]["options"]["temperature"] == 0.2
-    # -t02 model: nothing sent — its baked Modelfile temperature applies,
-    # exactly as before.
-    runner.chat("gemma3-1b-t02", [{"role": "user", "content": "hi"}], use_cache=False)
-    assert "temperature" not in captured[-1]["options"]
-    # Explicit caller temperature still wins.
-    runner.chat("gemma3:1b", [{"role": "user", "content": "hi"}],
-                options={"temperature": 0.9}, use_cache=False)
-    assert captured[-1]["options"]["temperature"] == 0.9
-
-
 def test_routing_pipeline_extraction_uses_few_shot():
     """Serving extraction uses 3 similar train examples (measured 75% -> 90%
     on val vs 0-shot): system + 3 shot pairs + user = 8 messages."""
