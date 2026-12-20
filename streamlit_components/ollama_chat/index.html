@@ -22,6 +22,10 @@
   }
   .check { display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: 15px; color: #334155; cursor: pointer; }
   .check input { width: 18px; height: 18px; accent-color: #2D4BEE; }
+  .attach { display: inline-flex; align-items: center; height: 36px; padding: 0 12px; border: 1px solid #CBD5E1;
+            border-radius: 8px; font-size: 14px; color: #334155; cursor: pointer; background: #fff; }
+  .attach:hover { border-color: #94A3B8; }
+  .fname { font-size: 13px; color: #64748B; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .analyze {
     height: 44px; min-width: 122px; border: 0; border-radius: 8px; background: #2D4BEE; color: #fff;
     font-size: 15px; font-weight: 600; line-height: 1.25; cursor: pointer; padding: 0 16px;
@@ -66,6 +70,9 @@ Total Due: INR 951.83</textarea>
       <option>Answer within 60 s</option>
     </select>
     <label class="check"><input type="checkbox" id="autorun" checked /> Run<br />automatically</label>
+    <label for="filepick" class="attach" title="Attach a text file to include in the prompt">&#128206; Attach</label>
+    <input type="file" id="filepick" accept=".txt,.md,.csv,.json" style="display:none" />
+    <span id="filename" class="fname"></span>
     <button class="analyze" id="analyze">Analyze<br />and run</button>
   </div>
   <div class="live">
@@ -86,6 +93,16 @@ Total Due: INR 951.83</textarea>
   const errorEl = document.getElementById("error");
   let edited = false;
   ta.addEventListener("input", () => { edited = true; });
+  let attachedName = "", attachedText = "";
+  document.getElementById("filepick").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    attachedName = f.name;
+    attachedText = (await f.text()).slice(0, 12000);
+    document.getElementById("filename").textContent = f.name;
+    edited = true;
+    setFrameHeight();
+  });
 
   function cleanName(n) { return n.endsWith(":latest") ? n.slice(0, -7) : n; }
 
@@ -196,30 +213,31 @@ Total Due: INR 951.83</textarea>
     statusEl.textContent = "Connecting to your local Ollama…";
     const t0 = performance.now();
     const taskSel = document.getElementById("task").value;
+    const sendPrompt = attachedText ? prompt + "\n\nAttached file " + attachedName + ":\n" + attachedText : prompt;
     try {
       const { base, models } = await discover();
       const picked = pickModel(models);
       if (!picked) throw new Error("No models installed in Ollama (run: ollama pull llama3.2:3b)");
       statusEl.textContent = "Running " + picked.clean + " on your computer…";
-      const invoice = isInvoicePrompt(prompt, taskSel);
+      const invoice = isInvoicePrompt(sendPrompt, taskSel);
       const ticket = taskSel === "ticket_urgency";
       let messages, format;
       if (invoice) {
         messages = [
           { role: "system", content: "You are a precise information-extraction engine. Task: Extract the vendor name, invoice number, invoice date (ISO format YYYY-MM-DD) and total amount (number only, 2 decimals, no currency symbol) from invoice text. Rules: copy values exactly as written; normalize dates to ISO and totals to plain decimals; never invent values. Output ONLY a JSON object with exactly these keys: vendor, invoice_number, date, total. All values are strings." },
-          { role: "user", content: prompt },
+          { role: "user", content: sendPrompt },
         ];
         format = { type: "object", properties: { vendor: { type: "string" }, invoice_number: { type: "string" }, date: { type: "string" }, total: { type: "string" } }, required: ["vendor", "invoice_number", "date", "total"] };
       } else if (ticket) {
         messages = [
           { role: "system", content: "Classify the urgency of this customer support ticket as exactly one of: low, medium, high, critical. Output ONLY a JSON object with key \"urgency\"." },
-          { role: "user", content: prompt },
+          { role: "user", content: sendPrompt },
         ];
         format = { type: "object", properties: { urgency: { type: "string" } }, required: ["urgency"] };
       } else {
         messages = [
           { role: "system", content: "You are a helpful assistant running locally. Do whatever the user asks: answer questions, explain concepts, write or edit text and code, summarise or translate pasted material, and solve problems. Follow the requested format and length; use their language. Plain text or markdown — no JSON unless asked." },
-          { role: "user", content: prompt },
+          { role: "user", content: sendPrompt },
         ];
       }
       const body = { model: picked.name, messages, stream: true, options: { num_predict: 1024 } };
@@ -258,6 +276,7 @@ Total Due: INR 951.83</textarea>
       }
       setValue({
         kind: invoice ? "invoice" : ticket ? "ticket" : "chat",
+        fileName: attachedName,
         prompt, answer: full, fields,
         model: picked.name, modelClean: picked.clean,
         latencyMs: Math.round(performance.now() - t0),

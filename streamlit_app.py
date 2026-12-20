@@ -217,6 +217,57 @@ def demo_extract(text: str) -> dict:
 # ---------------------------------------------------------------------------
 # Pages
 # ---------------------------------------------------------------------------
+def _adjust_with_tools(chat_result):
+    """Server-side tool post-processing for component results, mirroring the
+    local app: calculator override (exact), summarize faithfulness gate,
+    code-quality scoring. Returns dict(fields, answer_text, tools_used,
+    metric_kind, metric_pct)."""
+    out = {"fields": None, "answer_text": None, "tools_used": [],
+           "metric_kind": None, "metric_pct": None}
+    if not isinstance(chat_result, dict):
+        return out
+    prompt0 = chat_result.get("prompt") or ""
+    try:
+        from pp.tools import try_calculator
+        calc = try_calculator(prompt0)
+    except Exception:
+        calc = None
+    if calc:
+        out.update(answer_text=calc, tools_used=["calculator"],
+                   metric_kind="tool", metric_pct=100.0)
+        return out
+    if chat_result.get("fields"):
+        out["fields"] = {k: str(v) for k, v in chat_result["fields"].items()}
+        return out
+    ans = chat_result.get("answer") or ""
+    if chat_result.get("fileName"):
+        out["tools_used"].append("file_reader")
+    if ans:
+        try:
+            from pp.code_quality import code_quality_score, is_code_request
+            from pp.summarize import (
+                extract_source_text, extractive_summary, faithfulness_score,
+                is_faithful, is_summarize_request, split_sentences,
+                target_sentence_count,
+            )
+            if is_summarize_request(prompt0):
+                src = extract_source_text(prompt0)
+                sents = split_sentences(src)
+                if len(sents) >= 3 and not is_faithful(ans, src):
+                    ans = " ".join(extractive_summary(
+                        src, target_sentence_count(prompt0, len(sents))))
+                if src:
+                    out["metric_kind"] = "faithfulness"
+                    out["metric_pct"] = faithfulness_score(ans, src) * 100
+            elif is_code_request(prompt0):
+                out["metric_kind"] = "code"
+                out["metric_pct"] = code_quality_score(ans, prompt0) * 100
+        except Exception:
+            pass
+    out["answer_text"] = ans or None
+    return out
+
+
 if TAB == "Ask":
     st.markdown('<div class="pp-h1">Ask</div>', unsafe_allow_html=True)
     st.markdown(
@@ -231,6 +282,9 @@ if TAB == "Ask":
     result_latency_s = None
     visitor_models = []
     demo_fallback = False
+    tools_used = []
+    metric_kind = None
+    metric_pct = None
     with main_col:
         chat_result = _ollama_chat(
             initialPrompt="Bluewave Logistics\nInvoice No: INV-4821\nDate: 8 Aug 2025\nTotal Due: INR 951.83",
@@ -238,6 +292,10 @@ if TAB == "Ask":
         )
         if isinstance(chat_result, dict):
             visitor_models = chat_result.get("models") or []
+            _adj = _adjust_with_tools(chat_result)
+            tools_used = _adj["tools_used"]
+            metric_kind = _adj["metric_kind"]
+            metric_pct = _adj["metric_pct"]
             if chat_result.get("error"):
                 st.warning(
                     "Could not reach Ollama on this computer. Start it with `ollama serve` "
@@ -245,22 +303,24 @@ if TAB == "Ask":
                     "the connection, restart Ollama with OLLAMA_ORIGINS=* set. "
                     "Showing the deterministic demo extractor for invoices instead."
                 )
-                _p0 = chat_result.get("prompt") or ""
-                if re.search(r"invoice", _p0, re.I):
-                    fields = demo_extract(_p0)
-                    demo_fallback = True
-            elif chat_result.get("fields"):
-                fields = {k: str(v) for k, v in chat_result["fields"].items()}
-                try:
-                    from pp.pipeline import normalize_invoice_fields
-                    if "vendor" in fields or "total" in fields:
-                        fields = normalize_invoice_fields(fields)
-                except Exception:
-                    pass
-                result_model = chat_result.get("modelClean") or chat_result.get("model")
-                result_latency_s = (chat_result.get("latencyMs") or 0) / 1000.0
-            elif chat_result.get("answer"):
-                answer_text = chat_result["answer"]
+                if _adj["answer_text"]:
+                    answer_text = _adj["answer_text"]
+                    result_model = chat_result.get("modelClean") or chat_result.get("model")
+                else:
+                    _p0 = chat_result.get("prompt") or ""
+                    if re.search(r"invoice", _p0, re.I):
+                        fields = demo_extract(_p0)
+                        demo_fallback = True
+            else:
+                fields = _adj["fields"]
+                answer_text = _adj["answer_text"]
+                if fields:
+                    try:
+                        from pp.pipeline import normalize_invoice_fields
+                        if "vendor" in fields or "total" in fields:
+                            fields = normalize_invoice_fields(fields)
+                    except Exception:
+                        pass
                 result_model = chat_result.get("modelClean") or chat_result.get("model")
                 result_latency_s = (chat_result.get("latencyMs") or 0) / 1000.0
 
@@ -305,6 +365,13 @@ if TAB == "Ask":
                         f'<span style="font-weight:700;color:#0F172A">Result</span>{badge}</div>',
                         unsafe_allow_html=True,
                     )
+                    if tools_used:
+                        st.markdown(
+                            '<div style="margin:6px 0 2px"><span style="font-size:12px;color:#94A3B8;margin-right:6px">Tools used:</span>'
+                            + "".join(f'<span class="pp-badge pp-badge-blue" style="margin-right:6px">{t}</span>' for t in tools_used)
+                            + "</div>",
+                            unsafe_allow_html=True,
+                        )
                     if fields:
                         for k in ["vendor", "invoice_number", "date", "total", "urgency"]:
                             if k not in fields:
@@ -332,8 +399,16 @@ if TAB == "Ask":
             if result_model:
                 _sz = next((m.get("size", 0) / 1e6 for m in visitor_models
                             if (m.get("clean") or m.get("name")) == result_model), 0)
-                _acc_txt = f"{_sample_for_result['acc']:.0%}" if _sample_for_result else "—"
-                _acc_label = "accuracy" if _sample_for_result else "accuracy (unmeasured)"
+                if metric_pct is not None:
+                    _acc_txt = f"{metric_pct:.0f}%"
+                    _acc_label = {"tool": "tool exact", "code": "code quality",
+                                  "faithfulness": "faithfulness"}.get(metric_kind, "accuracy")
+                elif _sample_for_result:
+                    _acc_txt = f"{_sample_for_result['acc']:.0%}"
+                    _acc_label = "accuracy"
+                else:
+                    _acc_txt = "—"
+                    _acc_label = "accuracy (unmeasured)"
                 st.markdown(
                     f'<div style="font-size:22px;font-weight:700;color:#0F172A;margin-top:8px">{result_model}</div>'
                     f'<div style="color:#64748B;font-size:15px">{_sz:.0f} MB · your local Ollama</div>'
