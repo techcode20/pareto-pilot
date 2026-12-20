@@ -62,7 +62,8 @@ falling back to a deterministic demo extractor when Ollama isn't reachable.
 Deploy via share.streamlit.io → New app → this repo, branch `main`, main file
 `streamlit_app.py` (the legacy `dashboard.py` entrypoint forwards there too).
 For the full app (routing, tools, benchmarks, per-user isolation), use the
-local install above.
+local install above. For hosting a shared instance (Docker + HTTPS), see
+[DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## What you can do in Ask
 

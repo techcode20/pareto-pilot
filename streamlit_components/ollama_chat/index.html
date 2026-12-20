@@ -165,6 +165,20 @@ Total Due: INR 951.83</textarea>
   setFrameHeight();
   setTimeout(setFrameHeight, 400);
   if (window.ResizeObserver) new ResizeObserver(setFrameHeight).observe(document.body);
+  // On-load reachability ping: tell the user immediately whether their local
+  // Ollama is connectable from this page (browser CORS/PNA can block it,
+  // notably from HTTPS origins — see DEPLOYMENT.md).
+  (async () => {
+    try {
+      const { models } = await discover();
+      const picked = pickModel(models);
+      statusEl.textContent = "Connected to your Ollama · " + models.length + " models"
+        + (picked ? " · using " + picked.clean : "");
+    } catch (e) {
+      statusEl.textContent = "Ollama not reachable on this computer — start `ollama serve` with a model pulled (see below after Analyze).";
+      statusEl.style.color = "#B91C1C";
+    }
+  })();
 
   function isInvoicePrompt(p, taskSel) {
     if (taskSel === "invoice_extraction") return true;

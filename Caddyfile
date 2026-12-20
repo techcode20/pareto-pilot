@@ -1,0 +1,6 @@
+# Edit pareto.example.com to your real domain (DNS must point at this host),
+# then start with: docker compose --profile tls up -d
+pareto.example.com {
+	reverse_proxy pareto:8000
+	encode gzip
+}

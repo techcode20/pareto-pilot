@@ -1,0 +1,20 @@
+# Keep secrets and machine-local state out of the image/context
+.env
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.git/
+.github/
+node_modules/
+frontend/node_modules/
+frontend/dist/
+results/
+*.sqlite
+*.sqlite3
+*.db
+data/news_cache.json
+export/
+streamlit_components/
+coverage/
+htmlcov/
